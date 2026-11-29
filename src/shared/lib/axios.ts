@@ -1,54 +1,66 @@
-import axios from 'axios';
+import axios, { AxiosInstance } from 'axios';
+import {
+  AUTH_UNAUTHORIZED_EVENT,
+  clearAuthStorage,
+  getStoredAccessToken,
+} from './auth';
 
-// Khởi tạo instance cho API Gateway chung
-export const apiClient = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001',
-  timeout: 10000,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-});
+export const DEFAULT_API_GATEWAY_URL = 'http://localhost:8080/api/v1';
 
-// Khởi tạo instance riêng nếu dùng Microservices chuyên biệt
-export const authClient = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_AUTH_SERVICE_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001',
-  timeout: 10000,
-});
+export function getApiGatewayBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (configured && configured.length > 0) {
+    return configured.replace(/\/+$/, '');
+  }
+  return DEFAULT_API_GATEWAY_URL;
+}
 
-export const restaurantClient = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_RESTAURANT_SERVICE_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001',
-  timeout: 10000,
-});
+const createGatewayClient = (): AxiosInstance =>
+  axios.create({
+    baseURL: getApiGatewayBaseUrl(),
+    timeout: 15000,
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  });
 
-// Interceptor tự động gắn Token từ mọi nguồn phổ biến (token, admin_token, accessToken)
-const setupInterceptors = (client: any) => {
+const setupInterceptors = (client: AxiosInstance) => {
   client.interceptors.request.use(
-    (config: any) => {
-      if (typeof window !== 'undefined') {
-        const token =
-          localStorage.getItem('admin_token') ||
-          localStorage.getItem('token') ||
-          localStorage.getItem('accessToken');
-        if (token) {
-          config.headers.Authorization = `Bearer ${token}`;
-        }
+    (config) => {
+      const token = getStoredAccessToken();
+      if (token) {
+        config.headers = config.headers ?? {};
+        config.headers.Authorization = `Bearer ${token}`;
       }
       return config;
     },
-    (error: any) => Promise.reject(error)
+    (error) => Promise.reject(error),
   );
 
   client.interceptors.response.use(
-    (response: any) => response,
-    (error: any) => {
-      if (error?.response?.status === 401) {
-        console.warn(`[API 401 Unauthorized]: ${error.config?.url}`);
+    (response) => response,
+    (error) => {
+      const status = error?.response?.status;
+      const requestUrl = String(error?.config?.url || '');
+      const isLoginRequest = requestUrl.includes('/auth/login');
+
+      if (status === 401 && !isLoginRequest && typeof window !== 'undefined') {
+        clearAuthStorage();
+        window.dispatchEvent(new CustomEvent(AUTH_UNAUTHORIZED_EVENT));
+        if (window.location.pathname !== '/login') {
+          window.location.replace('/login');
+        }
       }
+
       return Promise.reject(error);
-    }
+    },
   );
 };
 
+// All Admin HTTP requests route through the single Nginx API Gateway (/api/v1)
+export const apiClient = createGatewayClient();
 setupInterceptors(apiClient);
-setupInterceptors(authClient);
-setupInterceptors(restaurantClient);
+
+// Backward-compatible aliases sharing the exact same Gateway client & interceptors
+export const authClient = apiClient;
+export const restaurantClient = apiClient;

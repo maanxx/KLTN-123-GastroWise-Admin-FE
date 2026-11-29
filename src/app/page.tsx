@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import {
-  Users, Utensils, CalendarCheck, TrendingUp, Sparkles, ArrowUpRight,
+  Users, Utensils, Sparkles, ArrowUpRight,
   Clock, MessageSquare, SmilePlus, Frown, Meh, Route, Heart, Star,
-  Trophy, Award, MapPin, ChevronRight,
+  MapPin, ChevronRight,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -20,6 +20,7 @@ import {
   Legend,
 } from 'recharts';
 import { apiClient } from '@/shared/lib/axios';
+import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
 
 const activityChartData = [
   { day: 'Thứ 2', itn: 320, bookings: 120 },
@@ -41,9 +42,40 @@ interface DashboardStats {
   neutralReviews: number;
 }
 
+interface RecentReviewSnippet {
+  _id: string;
+  tenNguoiDung?: string;
+  noiDung?: string;
+  sentimentLabel?: string;
+  aiSentimentLabel?: string;
+}
+
+interface RecentUserSnippet {
+  _id?: string;
+  id?: string;
+  username?: string;
+  firstName?: string;
+  lastName?: string;
+  picture?: string;
+  email?: string;
+  role?: string;
+}
+
+interface TopFavoriteSnippet {
+  _id: string;
+  tenQuan: string;
+  diaChi?: string;
+  avatarUrl?: string;
+  favoriteCount?: number;
+  count?: number;
+  tags?: string;
+  diemTrungBinh?: number;
+}
+
 export default function DashboardPage() {
+  const { isAdmin } = useAdminAuth();
   const [stats, setStats] = useState<DashboardStats>({
-    totalRestaurants: 178,
+    totalRestaurants: 0,
     totalUsers: 0,
     totalReviews: 0,
     totalItineraries: 0,
@@ -52,38 +84,56 @@ export default function DashboardPage() {
     neutralReviews: 0,
   });
   const [isLoading, setIsLoading] = useState(true);
-  const [recentReviews, setRecentReviews] = useState<any[]>([]);
-  const [recentUsers, setRecentUsers] = useState<any[]>([]);
-  const [topFavorites, setTopFavorites] = useState<any[]>([]);
+  const [recentReviews, setRecentReviews] = useState<RecentReviewSnippet[]>([]);
+  const [recentUsers, setRecentUsers] = useState<RecentUserSnippet[]>([]);
+  const [topFavorites, setTopFavorites] = useState<TopFavoriteSnippet[]>([]);
 
   useEffect(() => {
     async function fetchAllStats() {
       try {
         setIsLoading(true);
 
-        const [restaurantsRes, usersRes, reviewsRes, itinerariesRes, favoritesRes, reviewStatsRes] = await Promise.allSettled([
+        const [
+          restaurantsRes,
+          usersRes,
+          reviewsRes,
+          itinerariesRes,
+          favoritesRes,
+          reviewStatsRes,
+        ] = await Promise.allSettled([
           apiClient.get('/restaurants', { params: { limit: 1 } }),
-          apiClient.get('/users', { params: { limit: 5 } }),
+          isAdmin ? apiClient.get('/users', { params: { limit: 5 } }) : Promise.resolve(null),
           apiClient.get('/reviews/all', { params: { limit: 5 } }),
-          apiClient.get('/itineraries/all'),
+          isAdmin ? apiClient.get('/itineraries/all') : Promise.resolve(null),
           apiClient.get('/favorites/top', { params: { limit: 5 } }),
           apiClient.get('/reviews/stats'),
         ]);
 
-        const newStats = { ...stats };
+        const newStats: DashboardStats = {
+          totalRestaurants: 0,
+          totalUsers: 0,
+          totalReviews: 0,
+          totalItineraries: 0,
+          positiveReviews: 0,
+          negativeReviews: 0,
+          neutralReviews: 0,
+        };
 
         if (restaurantsRes.status === 'fulfilled') {
-          newStats.totalRestaurants = restaurantsRes.value.data?.total || restaurantsRes.value.data?.length || 178;
+          const d = restaurantsRes.value.data;
+          newStats.totalRestaurants =
+            d?.meta?.total ?? d?.total ?? (Array.isArray(d?.data) ? d.data.length : 0);
         }
-        if (usersRes.status === 'fulfilled') {
+        if (usersRes.status === 'fulfilled' && usersRes.value) {
           const d = usersRes.value.data;
-          newStats.totalUsers = d?.total || d?.totalUsers || (Array.isArray(d?.data) ? d.data.length : 0);
+          newStats.totalUsers =
+            d?.total ?? d?.totalUsers ?? (Array.isArray(d?.data) ? d.data.length : 0);
           setRecentUsers(d?.data || []);
         }
         if (reviewsRes.status === 'fulfilled') {
           const d = reviewsRes.value.data;
-          newStats.totalReviews = d?.total || (Array.isArray(d?.data) ? d.total : 0);
-          const reviews: any[] = d?.data || [];
+          const reviews: RecentReviewSnippet[] = d?.data || [];
+          newStats.totalReviews = d?.total ?? reviews.length;
           setRecentReviews(reviews.slice(0, 5));
         }
         if (reviewStatsRes.status === 'fulfilled' && reviewStatsRes.value.data) {
@@ -93,7 +143,7 @@ export default function DashboardPage() {
           newStats.negativeReviews = s.negativeCount || 0;
           newStats.neutralReviews = s.neutralCount || 0;
         }
-        if (itinerariesRes.status === 'fulfilled') {
+        if (itinerariesRes.status === 'fulfilled' && itinerariesRes.value) {
           const d = itinerariesRes.value.data;
           newStats.totalItineraries = Array.isArray(d) ? d.length : (d?.total || 0);
         }
@@ -110,7 +160,7 @@ export default function DashboardPage() {
       }
     }
     fetchAllStats();
-  }, []);
+  }, [isAdmin]);
 
   const sentimentPieData = [
     { name: `Tích cực 😊 (${stats.positiveReviews})`, value: stats.positiveReviews || 1, color: '#10b981' },
@@ -136,6 +186,7 @@ export default function DashboardPage() {
       color: 'text-blue-600',
       bg: 'bg-blue-50',
       border: 'border-blue-100',
+      adminOnly: true,
     },
     {
       name: 'Đánh giá (Reviews)',
@@ -154,8 +205,9 @@ export default function DashboardPage() {
       color: 'text-purple-600',
       bg: 'bg-purple-50',
       border: 'border-purple-100',
+      adminOnly: true,
     },
-  ];
+  ].filter((card) => isAdmin || !card.adminOnly);
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
@@ -173,7 +225,7 @@ export default function DashboardPage() {
             )}
           </div>
           <h1 className="font-heading text-2xl font-extrabold text-slate-900">
-            Tổng Quan Hệ Thống 管理
+            Tổng Quan Hệ Thống
           </h1>
         </div>
         <div className="flex items-center gap-3">
@@ -308,7 +360,7 @@ export default function DashboardPage() {
                 </Pie>
                 <Tooltip
                   contentStyle={{ backgroundColor: '#0f172a', borderRadius: '12px', color: '#fff', border: 'none' }}
-                  formatter={(val: any) => [`${val} review`, '']}
+                  formatter={(val: unknown) => [`${String(val)} review`, '']}
                 />
                 <Legend iconType="circle" layout="vertical" verticalAlign="middle" align="right" wrapperStyle={{ fontSize: '11px' }} />
               </PieChart>
@@ -457,7 +509,7 @@ export default function DashboardPage() {
                           {isPos ? '😊' : isNeg ? '😡' : '😐'}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-500 truncate mt-0.5">"{r.noiDung}"</p>
+                      <p className="text-xs text-slate-500 truncate mt-0.5">&ldquo;{r.noiDung}&rdquo;</p>
                     </div>
                   </div>
                 );
@@ -466,56 +518,58 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Recent Users */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="font-heading font-bold text-slate-900 flex items-center gap-2">
-              <Users className="h-5 w-5 text-blue-600" /> Người dùng Mới nhất
-            </h3>
-            <a href="/users" className="text-xs text-primary-600 font-semibold hover:underline">Quản lý →</a>
-          </div>
-          <div className="divide-y divide-slate-50">
-            {isLoading ? (
-              Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="px-6 py-3 flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-slate-100 animate-pulse" />
-                  <div className="flex-1 space-y-1.5">
-                    <div className="h-3 bg-slate-100 rounded animate-pulse w-3/4" />
-                    <div className="h-2.5 bg-slate-100 rounded animate-pulse w-1/2" />
-                  </div>
-                </div>
-              ))
-            ) : recentUsers.length === 0 ? (
-              <div className="px-6 py-8 text-center text-sm text-slate-400">Chưa có người dùng nào</div>
-            ) : (
-              recentUsers.map((u) => {
-                const name = `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.username || 'User';
-                return (
-                  <div key={u._id || u.id} className="px-6 py-3 flex items-center gap-3 hover:bg-slate-50/50">
-                    {u.picture ? (
-                      <img src={u.picture} alt={name} className="w-8 h-8 rounded-full object-cover shrink-0" />
-                    ) : (
-                      <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 font-bold flex items-center justify-center text-xs shrink-0">
-                        {name.charAt(0).toUpperCase()}
-                      </div>
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <div className="font-semibold text-sm text-slate-900 truncate">{name}</div>
-                      <div className="text-xs text-slate-500 truncate">{u.email}</div>
+        {/* Recent Users (Admin Only) */}
+        {isAdmin && (
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="font-heading font-bold text-slate-900 flex items-center gap-2">
+                <Users className="h-5 w-5 text-blue-600" /> Người dùng Mới nhất
+              </h3>
+              <a href="/users" className="text-xs text-primary-600 font-semibold hover:underline">Quản lý →</a>
+            </div>
+            <div className="divide-y divide-slate-50">
+              {isLoading ? (
+                Array.from({ length: 3 }).map((_, i) => (
+                  <div key={i} className="px-6 py-3 flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-slate-100 animate-pulse" />
+                    <div className="flex-1 space-y-1.5">
+                      <div className="h-3 bg-slate-100 rounded animate-pulse w-3/4" />
+                      <div className="h-2.5 bg-slate-100 rounded animate-pulse w-1/2" />
                     </div>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      u.role === 'admin' ? 'bg-rose-100 text-rose-700' :
-                      u.role === 'owner' ? 'bg-indigo-100 text-indigo-700' :
-                      'bg-slate-100 text-slate-600'
-                    }`}>
-                      {u.role}
-                    </span>
                   </div>
-                );
-              })
-            )}
+                ))
+              ) : recentUsers.length === 0 ? (
+                <div className="px-6 py-8 text-center text-sm text-slate-400">Chưa có người dùng nào</div>
+              ) : (
+                recentUsers.map((u) => {
+                  const name = `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.username || 'User';
+                  return (
+                    <div key={u._id || u.id} className="px-6 py-3 flex items-center gap-3 hover:bg-slate-50/50">
+                      {u.picture ? (
+                        <img src={u.picture} alt={name} className="w-8 h-8 rounded-full object-cover shrink-0" />
+                      ) : (
+                        <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 font-bold flex items-center justify-center text-xs shrink-0">
+                          {name.charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <div className="font-semibold text-sm text-slate-900 truncate">{name}</div>
+                        <div className="text-xs text-slate-500 truncate">{u.email}</div>
+                      </div>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        u.role === 'admin' ? 'bg-rose-100 text-rose-700' :
+                        u.role === 'owner' ? 'bg-indigo-100 text-indigo-700' :
+                        'bg-slate-100 text-slate-600'
+                      }`}>
+                        {u.role}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

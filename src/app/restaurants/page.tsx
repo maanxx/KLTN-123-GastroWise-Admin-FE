@@ -19,13 +19,12 @@ import {
   ChevronRight, 
   Wand2,
   ShieldCheck,
-  ShieldAlert,
-  Power,
-  CheckCircle2
+  Power
 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
-import { Badge } from '@/shared/components/ui/Badge';
 import { apiClient } from '@/shared/lib/axios';
+import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
+import { extractApiErrorMessage } from '@/shared/lib/auth';
 
 interface RestaurantItem {
   _id: string;
@@ -43,9 +42,11 @@ interface RestaurantItem {
   isFeatured?: boolean;
   slug?: string;
   moTa?: string;
+  description?: string;
 }
 
 export default function RestaurantsPage() {
+  const { isAdmin } = useAdminAuth();
   const [restaurants, setRestaurants] = useState<RestaurantItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -81,9 +82,11 @@ export default function RestaurantsPage() {
   const fetchRestaurants = async () => {
     setIsLoading(true);
     try {
-      const res = await apiClient.get('/restaurants?limit=150');
+      const res = await apiClient.get('/restaurants', {
+        params: { page: 1, limit: 100 },
+      });
       const data = res.data?.data || res.data || [];
-      setRestaurants(data);
+      setRestaurants(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error('Lỗi kết nối API restaurants:', error);
     } finally {
@@ -108,14 +111,15 @@ export default function RestaurantsPage() {
       }
     } catch (error) {
       console.error('Lỗi cập nhật trạng thái hoạt động:', error);
-      alert('Không thể thay đổi trạng thái nhà hàng.');
+      alert(extractApiErrorMessage(error, 'Không thể thay đổi trạng thái nhà hàng.'));
     } finally {
       setActionLoadingId(null);
     }
   };
 
-  // Quick Toggle Verified Badge (Quán uy tín)
+  // Quick Toggle Verified Badge (Quán uy tín - Admin only)
   const handleToggleVerified = async (item: RestaurantItem) => {
+    if (!isAdmin) return;
     const id = item._id || item.id || '';
     const nextVerified = !item.isVerified;
     try {
@@ -127,14 +131,15 @@ export default function RestaurantsPage() {
       }
     } catch (error) {
       console.error('Lỗi cập nhật nhãn Quán uy tín:', error);
-      alert('Không thể cập nhật nhãn Quán uy tín.');
+      alert(extractApiErrorMessage(error, 'Không thể cập nhật nhãn Quán uy tín.'));
     } finally {
       setActionLoadingId(null);
     }
   };
 
-  // Quick Toggle AI Featured Badge (AI Đề xuất)
+  // Quick Toggle AI Featured Badge (AI Đề xuất - Admin only)
   const handleToggleFeatured = async (item: RestaurantItem) => {
+    if (!isAdmin) return;
     const id = item._id || item.id || '';
     const nextFeatured = !item.isFeatured;
     try {
@@ -146,7 +151,7 @@ export default function RestaurantsPage() {
       }
     } catch (error) {
       console.error('Lỗi cập nhật nhãn AI Đề xuất:', error);
-      alert('Không thể cập nhật nhãn AI Đề xuất.');
+      alert(extractApiErrorMessage(error, 'Không thể cập nhật nhãn AI Đề xuất.'));
     } finally {
       setActionLoadingId(null);
     }
@@ -187,13 +192,14 @@ export default function RestaurantsPage() {
   );
 
   const handleDelete = async (id: string) => {
+    if (!isAdmin) return;
     if (!confirm('Bạn có chắc chắn muốn xóa nhà hàng này khỏi hệ thống?')) return;
     try {
       await apiClient.delete(`/restaurants/${id}`);
       setRestaurants(prev => prev.filter(item => (item._id || item.id) !== id));
       alert('Đã xóa nhà hàng thành công!');
     } catch (err) {
-      alert('Đã có lỗi xảy ra khi xóa nhà hàng.');
+      alert(extractApiErrorMessage(err, 'Đã có lỗi xảy ra khi xóa nhà hàng.'));
     }
   };
 
@@ -207,7 +213,7 @@ export default function RestaurantsPage() {
       gioMoCua: item.gioMoCua || '',
       giaCa: item.giaCa || '',
       tags: item.tags || '',
-      moTa: item.moTa || (item as any).description || '',
+      moTa: item.moTa || item.description || '',
       status: item.status || 'open',
       isVerified: Boolean(item.isVerified),
       isFeatured: Boolean(item.isFeatured),
@@ -236,17 +242,32 @@ export default function RestaurantsPage() {
     e.preventDefault();
     if (!formData.tenQuan.trim() || !formData.diaChi.trim()) return;
 
+    const payload: Record<string, string | boolean | number> = {
+      tenQuan: formData.tenQuan,
+      diaChi: formData.diaChi,
+      gioMoCua: formData.gioMoCua,
+      giaCa: formData.giaCa,
+      tags: formData.tags,
+      moTa: formData.moTa,
+      status: formData.status,
+    };
+
+    if (isAdmin) {
+      payload.isVerified = formData.isVerified;
+      payload.isFeatured = formData.isFeatured;
+    }
+
     try {
       if (editingRestaurant) {
         // UPDATE
         const resId = editingRestaurant._id || editingRestaurant.id;
-        await apiClient.patch(`/restaurants/${resId}`, formData);
+        await apiClient.patch(`/restaurants/${resId}`, payload);
         alert('Cập nhật thông tin nhà hàng thành công!');
         setEditingRestaurant(null);
       } else {
         // CREATE
         await apiClient.post('/restaurants', {
-          ...formData,
+          ...payload,
           diemTrungBinh: 5.0,
         });
         alert('Thêm nhà hàng mới thành công!');
@@ -254,7 +275,12 @@ export default function RestaurantsPage() {
       }
       fetchRestaurants();
     } catch (err) {
-      alert('Thao tác thất bại. Vui lòng kiểm tra lại đường truyền kết nối.');
+      alert(
+        extractApiErrorMessage(
+          err,
+          'Thao tác thất bại. Vui lòng kiểm tra lại quyền truy cập hoặc đường truyền kết nối.',
+        ),
+      );
     }
   };
 
@@ -274,7 +300,7 @@ export default function RestaurantsPage() {
         }));
         setIsGeneratingAi(false);
       }, 1000);
-    } catch (error) {
+    } catch {
       setIsGeneratingAi(false);
     }
   };
@@ -465,33 +491,37 @@ export default function RestaurantsPage() {
                               {isOpen ? 'Mở cửa' : 'Tạm đóng'}
                             </button>
 
-                            {/* Quick Toggle Verified */}
-                            <button
-                              onClick={() => handleToggleVerified(row)}
-                              disabled={isRowBusy}
-                              className={`p-1.5 rounded-lg border transition-all ${
-                                isVerified
-                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
-                                  : 'bg-slate-50 text-slate-400 border-slate-200 hover:text-emerald-600 hover:border-emerald-200'
-                              }`}
-                              title={isVerified ? 'Bỏ nhãn Quán uy tín' : 'Gán nhãn Quán uy tín'}
-                            >
-                              <ShieldCheck className="w-3.5 h-3.5" />
-                            </button>
+                            {isAdmin && (
+                              <>
+                                {/* Quick Toggle Verified (Admin only) */}
+                                <button
+                                  onClick={() => handleToggleVerified(row)}
+                                  disabled={isRowBusy}
+                                  className={`p-1.5 rounded-lg border transition-all ${
+                                    isVerified
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
+                                      : 'bg-slate-50 text-slate-400 border-slate-200 hover:text-emerald-600 hover:border-emerald-200'
+                                  }`}
+                                  title={isVerified ? 'Bỏ nhãn Quán uy tín' : 'Gán nhãn Quán uy tín'}
+                                >
+                                  <ShieldCheck className="w-3.5 h-3.5" />
+                                </button>
 
-                            {/* Quick Toggle AI Featured */}
-                            <button
-                              onClick={() => handleToggleFeatured(row)}
-                              disabled={isRowBusy}
-                              className={`p-1.5 rounded-lg border transition-all ${
-                                isFeatured
-                                  ? 'bg-purple-50 text-purple-700 border-purple-300 hover:bg-purple-100'
-                                  : 'bg-slate-50 text-slate-400 border-slate-200 hover:text-purple-600 hover:border-purple-200'
-                              }`}
-                              title={isFeatured ? 'Bỏ nhãn AI Đề xuất' : 'Gán nhãn Được AI Đề xuất'}
-                            >
-                              <Sparkles className="w-3.5 h-3.5" />
-                            </button>
+                                {/* Quick Toggle AI Featured (Admin only) */}
+                                <button
+                                  onClick={() => handleToggleFeatured(row)}
+                                  disabled={isRowBusy}
+                                  className={`p-1.5 rounded-lg border transition-all ${
+                                    isFeatured
+                                      ? 'bg-purple-50 text-purple-700 border-purple-300 hover:bg-purple-100'
+                                      : 'bg-slate-50 text-slate-400 border-slate-200 hover:text-purple-600 hover:border-purple-200'
+                                  }`}
+                                  title={isFeatured ? 'Bỏ nhãn AI Đề xuất' : 'Gán nhãn Được AI Đề xuất'}
+                                >
+                                  <Sparkles className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
 
@@ -511,13 +541,15 @@ export default function RestaurantsPage() {
                             >
                               <Edit className="h-4 w-4" />
                             </button>
-                            <button
-                              onClick={() => handleDelete(rowId)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                              title="Xóa nhà hàng"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
+                            {isAdmin && (
+                              <button
+                                onClick={() => handleDelete(rowId)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                title="Xóa nhà hàng"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -723,29 +755,33 @@ export default function RestaurantsPage() {
                   </select>
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
-                  <span className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-emerald-600" /> Quán ăn uy tín (isVerified)
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={formData.isVerified}
-                    onChange={(e) => setFormData(prev => ({ ...prev, isVerified: e.target.checked }))}
-                    className="w-4 h-4 rounded text-primary-600 focus:ring-primary-500 cursor-pointer"
-                  />
-                </div>
+                {isAdmin && (
+                  <>
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
+                      <span className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                        <ShieldCheck className="w-4 h-4 text-emerald-600" /> Quán ăn uy tín (isVerified)
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={formData.isVerified}
+                        onChange={(e) => setFormData(prev => ({ ...prev, isVerified: e.target.checked }))}
+                        className="w-4 h-4 rounded text-primary-600 focus:ring-primary-500 cursor-pointer"
+                      />
+                    </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
-                  <span className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-purple-600" /> Được AI Đề xuất ưu tiên (isFeatured)
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={formData.isFeatured}
-                    onChange={(e) => setFormData(prev => ({ ...prev, isFeatured: e.target.checked }))}
-                    className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500 cursor-pointer"
-                  />
-                </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
+                      <span className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                        <Sparkles className="w-4 h-4 text-purple-600" /> Được AI Đề xuất ưu tiên (isFeatured)
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={formData.isFeatured}
+                        onChange={(e) => setFormData(prev => ({ ...prev, isFeatured: e.target.checked }))}
+                        className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500 cursor-pointer"
+                      />
+                    </div>
+                  </>
+                )}
               </div>
 
               <div>

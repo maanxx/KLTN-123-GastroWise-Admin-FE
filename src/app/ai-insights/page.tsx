@@ -1,12 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Sparkles, TrendingUp, AlertTriangle, MessageSquareHeart, ChevronRight, Zap, Download, Printer, RefreshCw, CheckCircle2, BarChart2, PieChart, FileText, ArrowUpRight } from 'lucide-react';
+import { Sparkles, TrendingUp, AlertTriangle, MessageSquareHeart, Zap, Download, Printer, CheckCircle2, BarChart2, ArrowUpRight } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { apiClient } from '@/shared/lib/axios';
 
 export default function AiInsightsPage() {
-  const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({
     totalRestaurants: 178,
     totalReviews: 1450,
@@ -15,25 +14,21 @@ export default function AiInsightsPage() {
     revenueGrowth: '+24.5%',
   });
 
-  const [aiPrompts, setAiPrompts] = useState<string[]>([]);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-
   // Fetch metrics from backend
   const fetchMetrics = async () => {
     try {
-      setLoading(true);
       const [restRes, revStatsRes, topFavRes] = await Promise.all([
-        apiClient.get('/restaurants?limit=1').catch(() => ({ data: { total: 178 } })),
-        apiClient.get('/reviews/stats').catch(() => ({ data: { totalReviews: 761, positivePercent: 80 } })),
+        apiClient.get('/restaurants?limit=1').catch(() => ({ data: { total: 0 } })),
+        apiClient.get('/reviews/stats').catch(() => ({ data: { totalReviews: 0, positivePercent: 0 } })),
         apiClient.get('/favorites/top?limit=1').catch(() => ({ data: [] }))
       ]);
 
-      const restTotal = restRes.data?.total || 178;
-      const totalRev = revStatsRes.data?.totalReviews || 761;
-      const posRate = revStatsRes.data?.positivePercent || 80;
+      const restTotal = restRes.data?.meta?.total ?? restRes.data?.total ?? 0;
+      const totalRev = revStatsRes.data?.totalReviews ?? 0;
+      const posRate = revStatsRes.data?.positivePercent ?? 0;
       const trending = (Array.isArray(topFavRes.data) && topFavRes.data[0]?.tenQuan) 
         ? `${topFavRes.data[0].tenQuan} (Trending)` 
-        : 'Sườn Nướng BBQ & Lẩu Thái';
+        : 'Chưa có dữ liệu xu hướng';
 
       setStats({
         totalRestaurants: restTotal,
@@ -44,8 +39,6 @@ export default function AiInsightsPage() {
       });
     } catch (error) {
       console.error('Lỗi tải dữ liệu AI Insights:', error);
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -192,7 +185,7 @@ export default function AiInsightsPage() {
               <div>
                 <h4 className="font-bold text-rose-900">Cảnh báo: Tốc độ phục vụ (Khung giờ Cao điểm)</h4>
                 <p className="text-sm text-rose-700 mt-1 leading-relaxed">
-                  AI phát hiện có <strong>12 đánh giá tiêu cực</strong> liên quan đến việc "chờ món quá 25 phút" tại khu vực Quận 1 vào các tối Thứ 7.
+                  AI phát hiện có <strong>12 đánh giá tiêu cực</strong> liên quan đến việc &ldquo;chờ món quá 25 phút&rdquo; tại khu vực Quận 1 vào các tối Thứ 7.
                 </p>
                 <div className="mt-2 text-xs font-bold text-rose-800 bg-rose-100 inline-block px-2.5 py-1 rounded-md">
                   💡 Gợi ý AI: Điều phối thêm 2 nhân viên ca tối & tự động hỗ trợ Voucher 10% tạ lỗi.
@@ -205,7 +198,7 @@ export default function AiInsightsPage() {
               <div>
                 <h4 className="font-bold text-emerald-900">Điểm sáng: Món mới bứt phá doanh số</h4>
                 <p className="text-sm text-emerald-700 mt-1 leading-relaxed">
-                  Món <strong>"Sườn nướng tảng BBQ"</strong> và <strong>"Lẩu Thái Tomyum"</strong> nhận được 95% phản hồi Tích cực.
+                  Món <strong>&ldquo;Sườn nướng tảng BBQ&rdquo;</strong> và <strong>&ldquo;Lẩu Thái Tomyum&rdquo;</strong> nhận được 95% phản hồi Tích cực.
                 </p>
                 <div className="mt-2 text-xs font-bold text-emerald-800 bg-emerald-100 inline-block px-2.5 py-1 rounded-md">
                   🚀 Gợi ý AI: Đưa món lên vị trí Banner số 1 tại Slider Trang chủ User FE.
@@ -237,7 +230,7 @@ export default function AiInsightsPage() {
                   </span>
                 </div>
                 <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                  Dữ liệu đặt bàn cho thấy khung giờ <strong>14:00 - 16:00</strong> thường trống 75% số bàn. Hệ thống gợi ý chạy chương trình <strong>"Flash Sale 15% cho đặt bàn sớm"</strong> nhắm tới nhân viên văn phòng.
+                  Dữ liệu đặt bàn cho thấy khung giờ <strong>14:00 - 16:00</strong> thường trống 75% số bàn. Hệ thống gợi ý chạy chương trình <strong>&ldquo;Flash Sale 15% cho đặt bàn sớm&rdquo;</strong> nhắm tới nhân viên văn phòng.
                 </p>
                 <div className="mt-4 flex items-center gap-3">
                   <button className="bg-indigo-600 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-md hover:bg-indigo-700 transition-colors">

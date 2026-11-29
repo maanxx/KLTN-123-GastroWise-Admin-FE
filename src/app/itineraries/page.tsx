@@ -3,11 +3,12 @@
 import React, { useState, useEffect } from 'react';
 import {
   Route, Search, Filter, Eye, Trash2, Loader2, X,
-  MapPin, Clock, User, Wallet, Share2, RefreshCw,
-  CheckCircle2, XCircle, Leaf, Download,
+  MapPin, Clock, Share2, RefreshCw,
+  CheckCircle2, Leaf, Download,
 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { apiClient } from '@/shared/lib/axios';
+import { extractApiErrorMessage } from '@/shared/lib/auth';
 
 interface ItineraryStop {
   stop_id?: string;
@@ -33,11 +34,11 @@ interface ItineraryItem {
   created_at?: string;
   createdAt?: string;
   confirmedAt?: string;
-  confirmedBy?: any;
+  confirmedBy?: unknown;
   cancelledAt?: string;
-  cancelledBy?: any;
+  cancelledBy?: unknown;
   completedAt?: string;
-  completedBy?: any;
+  completedBy?: unknown;
 }
 
 const STATUS_CFG: Record<string, { label: string; className: string }> = {
@@ -149,7 +150,7 @@ export default function ItinerariesPage() {
   const getUserName = (item: ItineraryItem) => {
     if (!item.user_id) return 'Khách ẩn danh';
     if (typeof item.user_id === 'string') return item.user_id;
-    const u = item.user_id as any;
+    const u = item.user_id;
     return `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.username || u.email || 'User';
   };
 
@@ -164,27 +165,20 @@ export default function ItinerariesPage() {
       setShowDetail(false);
     } catch (err) {
       console.error(err);
+      alert(extractApiErrorMessage(err, 'Không thể xóa lộ trình.'));
     }
   };
 
   const handleUpdateStatus = async (id: string, newStatus: string) => {
     try {
       setIsUpdating(true);
-      let actorId: string | undefined;
-      try {
-        const storedUser = localStorage.getItem('user');
-        if (storedUser) {
-          const u = JSON.parse(storedUser);
-          actorId = u._id || u.id;
-        }
-      } catch {}
-
-      const res = await apiClient.patch(`/itineraries/${id}`, { status: newStatus, actorId });
+      const res = await apiClient.patch(`/itineraries/${id}`, { status: newStatus });
       const updated = res.data;
       setItineraries((prev) => prev.map((i) => i._id === id ? { ...i, ...updated } : i));
       if (selected?._id === id) setSelected((p) => p ? { ...p, ...updated } : p);
     } catch (err) {
       console.error(err);
+      alert(extractApiErrorMessage(err, 'Không thể cập nhật trạng thái lộ trình.'));
     } finally {
       setIsUpdating(false);
     }
@@ -423,7 +417,7 @@ export default function ItinerariesPage() {
               {selected.prompt && (
                 <div>
                   <span className="text-xs font-bold uppercase text-slate-400">Prompt AI</span>
-                  <p className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-sm text-slate-700 mt-1 leading-relaxed italic">"{selected.prompt}"</p>
+                  <p className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-sm text-slate-700 mt-1 leading-relaxed italic">&ldquo;{selected.prompt}&rdquo;</p>
                 </div>
               )}
               <div className="grid grid-cols-2 gap-4">
