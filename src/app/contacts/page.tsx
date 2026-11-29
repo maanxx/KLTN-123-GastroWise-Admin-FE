@@ -8,6 +8,7 @@ import {
 import { Button } from '@/shared/components/ui/Button';
 import { Badge } from '@/shared/components/ui/Badge';
 import { apiClient } from '@/shared/lib/axios';
+import { extractApiErrorMessage } from '@/shared/lib/auth';
 
 interface ContactItem {
   _id: string;
@@ -64,16 +65,7 @@ export default function ContactsPage() {
   const handleUpdateStatus = async (id: string, newStatus: string) => {
     try {
       setIsUpdating(true);
-      let adminName: string | undefined;
-      try {
-        const storedUser = localStorage.getItem('user');
-        if (storedUser) {
-          const u = JSON.parse(storedUser);
-          adminName = u.fullName || u.username || u.email;
-        }
-      } catch {}
-
-      const res = await apiClient.patch(`/contacts/${id}`, { status: newStatus, resolvedBy: adminName });
+      const res = await apiClient.patch(`/contacts/${id}`, { status: newStatus });
       const updated = res.data;
       setContacts((prev) => prev.map((c) => c._id === id ? { ...c, ...updated } : c));
       if (selectedContact?._id === id) {
@@ -81,6 +73,7 @@ export default function ContactsPage() {
       }
     } catch (error) {
       console.error('Lỗi cập nhật trạng thái:', error);
+      alert(extractApiErrorMessage(error, 'Không thể cập nhật trạng thái liên hệ.'));
     } finally {
       setIsUpdating(false);
     }
@@ -94,6 +87,7 @@ export default function ContactsPage() {
       setShowDetail(false);
     } catch (error) {
       console.error('Lỗi xóa contact:', error);
+      alert(extractApiErrorMessage(error, 'Không thể xóa liên hệ.'));
     }
   };
 

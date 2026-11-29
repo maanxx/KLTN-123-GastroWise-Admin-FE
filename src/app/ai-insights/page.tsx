@@ -23,17 +23,17 @@ export default function AiInsightsPage() {
     try {
       setLoading(true);
       const [restRes, revStatsRes, topFavRes] = await Promise.all([
-        apiClient.get('/restaurants?limit=1').catch(() => ({ data: { total: 178 } })),
-        apiClient.get('/reviews/stats').catch(() => ({ data: { totalReviews: 761, positivePercent: 80 } })),
+        apiClient.get('/restaurants?limit=1').catch(() => ({ data: { total: 0 } })),
+        apiClient.get('/reviews/stats').catch(() => ({ data: { totalReviews: 0, positivePercent: 0 } })),
         apiClient.get('/favorites/top?limit=1').catch(() => ({ data: [] }))
       ]);
 
-      const restTotal = restRes.data?.total || 178;
-      const totalRev = revStatsRes.data?.totalReviews || 761;
-      const posRate = revStatsRes.data?.positivePercent || 80;
+      const restTotal = restRes.data?.meta?.total ?? restRes.data?.total ?? 0;
+      const totalRev = revStatsRes.data?.totalReviews ?? 0;
+      const posRate = revStatsRes.data?.positivePercent ?? 0;
       const trending = (Array.isArray(topFavRes.data) && topFavRes.data[0]?.tenQuan) 
         ? `${topFavRes.data[0].tenQuan} (Trending)` 
-        : 'Sườn Nướng BBQ & Lẩu Thái';
+        : 'Chưa có dữ liệu xu hướng';
 
       setStats({
         totalRestaurants: restTotal,

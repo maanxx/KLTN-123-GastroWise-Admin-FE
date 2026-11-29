@@ -24,9 +24,17 @@ import {
 import { Button } from '@/shared/components/ui/Button';
 import { Badge } from '@/shared/components/ui/Badge';
 import { apiClient } from '@/shared/lib/axios';
+import { extractApiErrorMessage } from '@/shared/lib/auth';
 
 interface MenuItem {
   _id: string;
+  id?: string;
+  restaurant?: {
+    id?: string;
+    _id?: string;
+    tenQuan: string;
+    diaChi?: string;
+  };
   restaurantId?: {
     _id: string;
     tenQuan: string;
@@ -46,8 +54,31 @@ interface MenuItem {
 
 interface RestaurantOption {
   _id: string;
+  id?: string;
   tenQuan: string;
 }
+
+const getMenuRestaurantId = (item: MenuItem): string => {
+  if (item.restaurant?.id) return item.restaurant.id;
+  if (item.restaurant?._id) return item.restaurant._id;
+  if (typeof item.restaurantId === 'object' && item.restaurantId?._id) {
+    return item.restaurantId._id;
+  }
+  return typeof item.restaurantId === 'string' ? item.restaurantId : '';
+};
+
+const getMenuRestaurantName = (
+  item: MenuItem,
+  restaurants: RestaurantOption[],
+): string => {
+  if (item.restaurant?.tenQuan) return item.restaurant.tenQuan;
+  if (typeof item.restaurantId === 'object' && item.restaurantId?.tenQuan) {
+    return item.restaurantId.tenQuan;
+  }
+  const restId = getMenuRestaurantId(item);
+  const matched = restaurants.find((r) => (r._id || r.id) === restId);
+  return matched?.tenQuan || 'Nhà hàng GastroWise';
+};
 
 export default function MenuPage() {
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
@@ -82,23 +113,24 @@ export default function MenuPage() {
     tags: '',
   });
 
-  // Fetch Menu Items & Restaurants
+  // Fetch Menu Items & Restaurants (via canonical /dishes and /restaurants with limit<=100)
   const fetchData = async () => {
     try {
       setLoading(true);
       const [menuRes, restRes] = await Promise.all([
-        apiClient.get('/restaurants/menu/all'),
-        apiClient.get('/restaurants?limit=150')
+        apiClient.get('/dishes', { params: { page: 1, limit: 100 } }),
+        apiClient.get('/restaurants', { params: { page: 1, limit: 100 } }),
       ]);
 
-      const items = Array.isArray(menuRes.data) ? menuRes.data : menuRes.data.data || [];
+      const items = Array.isArray(menuRes.data) ? menuRes.data : menuRes.data?.data || [];
       const restData = restRes.data?.data || restRes.data || [];
 
-      setMenuItems(items);
-      setRestaurants(restData);
-      if (restData.length > 0) {
-        setFormData((prev) => ({ ...prev, restaurantId: restData[0]._id }));
-        setAiSelectedRestId(restData[0]._id);
+      setMenuItems(Array.isArray(items) ? items : []);
+      setRestaurants(Array.isArray(restData) ? restData : []);
+      if (Array.isArray(restData) && restData.length > 0) {
+        const firstId = restData[0]._id || restData[0].id;
+        setFormData((prev) => ({ ...prev, restaurantId: prev.restaurantId || firstId }));
+        setAiSelectedRestId((prev) => prev || firstId);
       }
     } catch (error) {
       console.error('Lỗi khi tải danh sách menu:', error);
@@ -169,7 +201,7 @@ export default function MenuPage() {
       const csvRows = [headers.join(',')];
 
       filteredMenu.forEach((m) => {
-        const restName = typeof m.restaurantId === 'object' ? m.restaurantId?.tenQuan : 'GastroWise Partner';
+        const restName = getMenuRestaurantName(m, restaurants);
         const inStockText = m.isAvailable !== false ? 'Còn món' : 'Tạm hết món';
         const featuredText = m.isFeatured ? 'Món đặc trưng' : 'Bình thường';
         const vegText = m.isVegetarian ? 'Món chay' : 'Món thường';
@@ -218,7 +250,7 @@ export default function MenuPage() {
     // Restaurant filter
     let matchesRest = true;
     if (selectedRestaurantFilter !== 'all') {
-      const restId = typeof item.restaurantId === 'object' ? item.restaurantId?._id : item.restaurantId;
+      const restId = getMenuRestaurantId(item);
       matchesRest = restId === selectedRestaurantFilter;
     }
 
@@ -280,6 +312,7 @@ export default function MenuPage() {
       await fetchData();
     } catch (error) {
       console.error('Lỗi khi lưu món AI:', error);
+      alert(extractApiErrorMessage(error, 'Không thể lưu món ăn. Vui lòng kiểm tra quyền truy cập.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -288,7 +321,7 @@ export default function MenuPage() {
   // Open Edit Modal
   const handleOpenEdit = (item: MenuItem) => {
     setEditingItem(item);
-    const restId = typeof item.restaurantId === 'object' ? item.restaurantId?._id : item.restaurantId;
+    const restId = getMenuRestaurantId(item);
     setFormData({
       restaurantId: restId || restaurants[0]?._id || '',
       name: item.name || '',
@@ -357,7 +390,7 @@ export default function MenuPage() {
       await fetchData();
     } catch (error) {
       console.error('Lỗi khi lưu món ăn:', error);
-      alert('Thao tác thất bại. Vui lòng thử lại.');
+      alert(extractApiErrorMessage(error, 'Thao tác thất bại. Vui lòng thử lại.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -371,6 +404,7 @@ export default function MenuPage() {
       setMenuItems((prev) => prev.filter((item) => item._id !== id));
     } catch (error) {
       console.error('Lỗi khi xóa món:', error);
+      alert(extractApiErrorMessage(error, 'Không thể xóa món ăn. Vui lòng kiểm tra quyền sở hữu.'));
     }
   };
 
@@ -489,7 +523,7 @@ export default function MenuPage() {
         /* Grid Layout */
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
           {filteredMenu.map((item) => {
-            const restName = typeof item.restaurantId === 'object' ? item.restaurantId?.tenQuan : 'Nhà hàng GastroWise';
+            const restName = getMenuRestaurantName(item, restaurants);
             const isItemAvailable = item.isAvailable !== false;
             const isItemFeatured = Boolean(item.isFeatured);
             const isRowBusy = actionLoadingId === item._id;

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { apiClient } from '@/shared/lib/axios';
+import { extractApiErrorMessage } from '@/shared/lib/auth';
 
 interface ItineraryStop {
   stop_id?: string;
@@ -164,27 +165,20 @@ export default function ItinerariesPage() {
       setShowDetail(false);
     } catch (err) {
       console.error(err);
+      alert(extractApiErrorMessage(err, 'Không thể xóa lộ trình.'));
     }
   };
 
   const handleUpdateStatus = async (id: string, newStatus: string) => {
     try {
       setIsUpdating(true);
-      let actorId: string | undefined;
-      try {
-        const storedUser = localStorage.getItem('user');
-        if (storedUser) {
-          const u = JSON.parse(storedUser);
-          actorId = u._id || u.id;
-        }
-      } catch {}
-
-      const res = await apiClient.patch(`/itineraries/${id}`, { status: newStatus, actorId });
+      const res = await apiClient.patch(`/itineraries/${id}`, { status: newStatus });
       const updated = res.data;
       setItineraries((prev) => prev.map((i) => i._id === id ? { ...i, ...updated } : i));
       if (selected?._id === id) setSelected((p) => p ? { ...p, ...updated } : p);
     } catch (err) {
       console.error(err);
+      alert(extractApiErrorMessage(err, 'Không thể cập nhật trạng thái lộ trình.'));
     } finally {
       setIsUpdating(false);
     }

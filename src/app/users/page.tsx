@@ -5,6 +5,7 @@ import { Search, Filter, Edit, Trash2, Shield, Lock, Unlock, Users, Eye, CheckCi
 import { Button } from '@/shared/components/ui/Button';
 import { Badge } from '@/shared/components/ui/Badge';
 import { apiClient } from '@/shared/lib/axios';
+import { extractApiErrorMessage } from '@/shared/lib/auth';
 
 interface UserItem {
   id?: string;
@@ -13,7 +14,7 @@ interface UserItem {
   email: string;
   firstName?: string;
   lastName?: string;
-  role: 'user' | 'admin' | 'owner' | 'merchant';
+  role: 'user' | 'admin' | 'owner';
   status: 'active' | 'banned';
   createdAt?: string;
   picture?: string;
@@ -49,9 +50,11 @@ export default function UsersPage() {
   const fetchUsers = async () => {
     try {
       setLoading(true);
-      const res = await apiClient.get('/users', {
-        params: { page, limit, search: searchQuery, role: roleFilter, status: statusFilter !== 'all' ? statusFilter : undefined }
-      });
+      const params: Record<string, any> = { page, limit };
+      if (searchQuery.trim()) params.search = searchQuery.trim();
+      if (roleFilter !== 'all') params.role = roleFilter;
+      if (statusFilter !== 'all') params.status = statusFilter;
+      const res = await apiClient.get('/users', { params });
       const data = res.data?.data || res.data || [];
       setUsers(Array.isArray(data) ? data : []);
       setTotalPages(res.data?.totalPages || 1);
@@ -96,6 +99,7 @@ export default function UsersPage() {
       );
     } catch (error) {
       console.error('Lỗi khi cập nhật trạng thái:', error);
+      alert(extractApiErrorMessage(error, 'Không thể cập nhật trạng thái tài khoản.'));
     }
   };
 
@@ -113,6 +117,7 @@ export default function UsersPage() {
       setShowEditRoleModal(false);
     } catch (error) {
       console.error('Lỗi khi đổi role:', error);
+      alert(extractApiErrorMessage(error, 'Không thể thay đổi vai trò tài khoản.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -126,6 +131,7 @@ export default function UsersPage() {
       setUsers((prev) => prev.filter((u) => (u._id || u.id) !== id));
     } catch (error) {
       console.error('Lỗi khi xóa người dùng:', error);
+      alert(extractApiErrorMessage(error, 'Không thể xóa tài khoản người dùng.'));
     }
   };
 
@@ -158,7 +164,6 @@ export default function UsersPage() {
       case 'admin':
         return <Badge variant="danger" className="bg-rose-500 text-white font-bold"><Shield className="w-3 h-3 mr-1 inline" /> Admin</Badge>;
       case 'owner':
-      case 'merchant':
         return <Badge variant="info" className="bg-indigo-600 text-white font-bold">Chủ quán (Owner)</Badge>;
       case 'user':
         return <Badge variant="default" className="bg-slate-100 text-slate-700 font-medium">Người dùng</Badge>;
@@ -516,7 +521,7 @@ export default function UsersPage() {
                     type="radio"
                     name="role"
                     value="owner"
-                    checked={newRole === 'owner' || newRole === ('merchant' as any)}
+                    checked={newRole === 'owner'}
                     onChange={() => setNewRole('owner')}
                     className="text-indigo-600 focus:ring-indigo-500"
                   />

@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { apiClient } from '@/shared/lib/axios';
+import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
+import { extractApiErrorMessage } from '@/shared/lib/auth';
 
 interface ReviewItem {
   _id: string;
@@ -50,6 +52,7 @@ interface ReviewItem {
 }
 
 export default function ReviewsPage() {
+  const { isAdmin } = useAdminAuth();
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -83,12 +86,12 @@ export default function ReviewsPage() {
   const fetchReviews = async () => {
     try {
       setLoading(true);
-      const params: any = { 
-        page, 
-        limit, 
-        search: searchQuery, 
-        sentiment: sentimentFilter 
+      const params: any = {
+        page,
+        limit,
       };
+      if (searchQuery.trim()) params.search = searchQuery.trim();
+      if (sentimentFilter !== 'all') params.sentiment = sentimentFilter;
 
       if (statusFilter === 'featured') {
         params.isFeatured = 'true';
@@ -138,7 +141,7 @@ export default function ReviewsPage() {
       }
     } catch (error) {
       console.error('Lỗi khi cập nhật trạng thái kiểm duyệt:', error);
-      alert('Không thể cập nhật trạng thái bài đánh giá. Vui lòng thử lại.');
+      alert(extractApiErrorMessage(error, 'Không thể cập nhật trạng thái bài đánh giá.'));
     } finally {
       setActionLoadingId(null);
     }
@@ -170,7 +173,7 @@ export default function ReviewsPage() {
       }
     } catch (error) {
       console.error('Lỗi khi ghim đánh giá:', error);
-      alert('Không thể ghim bài đánh giá. Vui lòng thử lại.');
+      alert(extractApiErrorMessage(error, 'Không thể ghim bài đánh giá.'));
     } finally {
       setActionLoadingId(null);
     }
@@ -188,7 +191,7 @@ export default function ReviewsPage() {
       }
     } catch (error) {
       console.error('Lỗi khi xóa đánh giá:', error);
-      alert('Không thể xóa bài đánh giá. Vui lòng kiểm tra lại quyền truy cập.');
+      alert(extractApiErrorMessage(error, 'Không thể xóa bài đánh giá.'));
     } finally {
       setActionLoadingId(null);
     }
@@ -201,9 +204,9 @@ export default function ReviewsPage() {
       const res = await apiClient.get('/reviews/all', {
         params: {
           page: 1,
-          limit: 300,
-          search: searchQuery,
-          sentiment: sentimentFilter,
+          limit: 100,
+          search: searchQuery.trim() || undefined,
+          sentiment: sentimentFilter !== 'all' ? sentimentFilter : undefined,
           status: statusFilter !== 'all' && statusFilter !== 'featured' ? statusFilter : undefined,
           isFeatured: statusFilter === 'featured' ? 'true' : undefined,
         },
@@ -295,8 +298,9 @@ export default function ReviewsPage() {
     }
   };
 
-  // Run AI Sentiment Migration
+  // Run AI Sentiment Migration (Admin only)
   const handleMigrateSentiment = async () => {
+    if (!isAdmin) return;
     try {
       setIsMigrating(true);
       const res = await apiClient.post('/reviews/migrate-sentiment');
@@ -304,6 +308,7 @@ export default function ReviewsPage() {
       await fetchReviews();
     } catch (error) {
       console.error('Lỗi khi chạy AI Sentiment Migration:', error);
+      alert(extractApiErrorMessage(error, 'Không thể chạy AI Sentiment Re-Scan.'));
     } finally {
       setIsMigrating(false);
     }
@@ -360,15 +365,17 @@ export default function ReviewsPage() {
             {isExporting ? 'Đang xuất CSV...' : 'Xuất CSV Đánh Giá'}
           </Button>
 
-          <Button
-            onClick={handleMigrateSentiment}
-            disabled={isMigrating}
-            variant="ghost"
-            className="bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200"
-            icon={isMigrating ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Sparkles className="w-4 h-4 text-purple-600" />}
-          >
-            Chạy AI Re-Scan
-          </Button>
+          {isAdmin && (
+            <Button
+              onClick={handleMigrateSentiment}
+              disabled={isMigrating}
+              variant="ghost"
+              className="bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200"
+              icon={isMigrating ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Sparkles className="w-4 h-4 text-purple-600" />}
+            >
+              Chạy AI Re-Scan
+            </Button>
+          )}
         </div>
       </div>
 
@@ -553,33 +560,37 @@ export default function ReviewsPage() {
 
                       <td className="px-6 py-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
-                          {/* Pin Toggle Button */}
-                          <button
-                            onClick={() => handleToggleFeatured(row)}
-                            disabled={isActionLoading}
-                            className={`p-2 rounded-lg border transition-all ${
-                              isPinned
-                                ? 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200'
-                                : 'bg-slate-50 text-slate-500 border-slate-200 hover:text-amber-600 hover:bg-amber-50 hover:border-amber-200'
-                            }`}
-                            title={isPinned ? 'Bỏ ghim đánh giá nổi bật' : 'Ghim đánh giá lên đầu'}
-                          >
-                            <Pin className={`h-4 w-4 ${isPinned ? 'fill-amber-600 text-amber-600 rotate-45' : ''}`} />
-                          </button>
+                          {isAdmin && (
+                            <>
+                              {/* Pin Toggle Button (Admin only) */}
+                              <button
+                                onClick={() => handleToggleFeatured(row)}
+                                disabled={isActionLoading}
+                                className={`p-2 rounded-lg border transition-all ${
+                                  isPinned
+                                    ? 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200'
+                                    : 'bg-slate-50 text-slate-500 border-slate-200 hover:text-amber-600 hover:bg-amber-50 hover:border-amber-200'
+                                }`}
+                                title={isPinned ? 'Bỏ ghim đánh giá nổi bật' : 'Ghim đánh giá lên đầu'}
+                              >
+                                <Pin className={`h-4 w-4 ${isPinned ? 'fill-amber-600 text-amber-600 rotate-45' : ''}`} />
+                              </button>
 
-                          {/* Hide / Display Toggle Button */}
-                          <button
-                            onClick={() => handleToggleStatus(row)}
-                            disabled={isActionLoading}
-                            className={`p-2 rounded-lg border transition-all ${
-                              isHidden
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                                : 'bg-slate-50 text-slate-500 border-slate-200 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200'
-                            }`}
-                            title={isHidden ? 'Bỏ ẩn (Cho phép hiển thị lại)' : 'Ẩn bài đánh giá do vi phạm'}
-                          >
-                            {isHidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                          </button>
+                              {/* Hide / Display Toggle Button (Admin only) */}
+                              <button
+                                onClick={() => handleToggleStatus(row)}
+                                disabled={isActionLoading}
+                                className={`p-2 rounded-lg border transition-all ${
+                                  isHidden
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                    : 'bg-slate-50 text-slate-500 border-slate-200 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200'
+                                }`}
+                                title={isHidden ? 'Bỏ ẩn (Cho phép hiển thị lại)' : 'Ẩn bài đánh giá do vi phạm'}
+                              >
+                                {isHidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                              </button>
+                            </>
+                          )}
 
                           {/* Detail View */}
                           <button 
@@ -590,15 +601,17 @@ export default function ReviewsPage() {
                             <Eye className="h-4 w-4" />
                           </button>
 
-                          {/* Hard Delete */}
-                          <button 
-                            onClick={() => handleDeleteReview(row._id)}
-                            disabled={isActionLoading}
-                            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 rounded-lg transition-colors"
-                            title="Xóa vĩnh viễn"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          {/* Hard Delete (Admin only) */}
+                          {isAdmin && (
+                            <button
+                              onClick={() => handleDeleteReview(row._id)}
+                              disabled={isActionLoading}
+                              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 rounded-lg transition-colors"
+                              title="Xóa vĩnh viễn"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -688,26 +701,28 @@ export default function ReviewsPage() {
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleToggleFeatured(selectedReview)}
-                    className="text-xs"
-                    icon={<Pin className="w-3.5 h-3.5 text-amber-500" />}
-                  >
-                    {selectedReview.isFeatured ? 'Bỏ ghim' : 'Ghim bài này'}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleToggleStatus(selectedReview)}
-                    className={`text-xs ${selectedReview.status === 'hidden' ? 'text-emerald-700 border-emerald-300' : 'text-rose-700 border-rose-300'}`}
-                    icon={selectedReview.status === 'hidden' ? <Eye className="w-3.5 h-3.5 text-emerald-600" /> : <EyeOff className="w-3.5 h-3.5 text-rose-600" />}
-                  >
-                    {selectedReview.status === 'hidden' ? 'Hiện lại' : 'Ẩn đánh giá'}
-                  </Button>
-                </div>
+                {isAdmin && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleToggleFeatured(selectedReview)}
+                      className="text-xs"
+                      icon={<Pin className="w-3.5 h-3.5 text-amber-500" />}
+                    >
+                      {selectedReview.isFeatured ? 'Bỏ ghim' : 'Ghim bài này'}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleToggleStatus(selectedReview)}
+                      className={`text-xs ${selectedReview.status === 'hidden' ? 'text-emerald-700 border-emerald-300' : 'text-rose-700 border-rose-300'}`}
+                      icon={selectedReview.status === 'hidden' ? <Eye className="w-3.5 h-3.5 text-emerald-600" /> : <EyeOff className="w-3.5 h-3.5 text-rose-600" />}
+                    >
+                      {selectedReview.status === 'hidden' ? 'Hiện lại' : 'Ẩn đánh giá'}
+                    </Button>
+                  </div>
+                )}
               </div>
 
               {/* Restaurant Info */}
@@ -775,14 +790,16 @@ export default function ReviewsPage() {
 
               {/* Modal Actions */}
               <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-                <Button 
-                  onClick={() => handleDeleteReview(selectedReview._id)}
-                  variant="outline"
-                  className="text-rose-600 border-rose-200 hover:bg-rose-50"
-                  icon={<Trash2 className="w-4 h-4 text-rose-500" />}
-                >
-                  Xóa vĩnh viễn
-                </Button>
+                {isAdmin ? (
+                  <Button
+                    onClick={() => handleDeleteReview(selectedReview._id)}
+                    variant="outline"
+                    className="text-rose-600 border-rose-200 hover:bg-rose-50"
+                    icon={<Trash2 className="w-4 h-4 text-rose-500" />}
+                  >
+                    Xóa vĩnh viễn
+                  </Button>
+                ) : <span />}
 
                 <Button variant="outline" onClick={() => setShowDetailModal(false)}>
                   Đóng cửa sổ

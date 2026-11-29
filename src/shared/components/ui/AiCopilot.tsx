@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { Sparkles, X, Send, Bot, User, BarChart2, MapPin, Star } from 'lucide-react';
-import { restaurantClient } from '@/shared/lib/axios';
+import { apiClient } from '@/shared/lib/axios';
+import { extractApiErrorMessage } from '@/shared/lib/auth';
 
 interface RestaurantSnippet {
   _id?: string;
@@ -40,7 +41,7 @@ export function AiCopilot() {
     setIsTyping(true);
 
     try {
-      const response = await restaurantClient.post('/restaurants/chat', { message: text });
+      const response = await apiClient.post('/restaurants/chat', { message: text });
       const reply = response.data?.reply || 'Tôi đã xử lý yêu cầu của bạn.';
       const dataList: RestaurantSnippet[] = response.data?.data || [];
 
@@ -54,12 +55,16 @@ export function AiCopilot() {
         },
       ]);
     } catch (err: any) {
+      const errMsg = extractApiErrorMessage(
+        err,
+        'Không thể kết nối tới dịch vụ AI Copilot qua API Gateway.',
+      );
       setMessages((prev) => [
         ...prev,
         {
           id: (Date.now() + 1).toString(),
           sender: 'ai',
-          text: `GastroWise Copilot đã ghi nhận câu hỏi "${text}". Hệ thống đang phân tích và hỗ trợ các truy vấn về nhà hàng, ẩm thực, lộ trình ẩm thực theo thời gian thực.`,
+          text: `Lỗi kết nối AI Copilot: ${errMsg}`,
         },
       ]);
     } finally {
