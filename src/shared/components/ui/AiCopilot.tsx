@@ -54,7 +54,7 @@ export function AiCopilot() {
           items: dataList.slice(0, 3),
         },
       ]);
-    } catch (err: any) {
+    } catch (err: unknown) {
       const errMsg = extractApiErrorMessage(
         err,
         'Không thể kết nối tới dịch vụ AI Copilot qua API Gateway.',

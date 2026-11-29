@@ -19,12 +19,9 @@ import {
   ChevronRight, 
   Wand2,
   ShieldCheck,
-  ShieldAlert,
-  Power,
-  CheckCircle2
+  Power
 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
-import { Badge } from '@/shared/components/ui/Badge';
 import { apiClient } from '@/shared/lib/axios';
 import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
 import { extractApiErrorMessage } from '@/shared/lib/auth';
@@ -45,6 +42,7 @@ interface RestaurantItem {
   isFeatured?: boolean;
   slug?: string;
   moTa?: string;
+  description?: string;
 }
 
 export default function RestaurantsPage() {
@@ -215,7 +213,7 @@ export default function RestaurantsPage() {
       gioMoCua: item.gioMoCua || '',
       giaCa: item.giaCa || '',
       tags: item.tags || '',
-      moTa: item.moTa || (item as any).description || '',
+      moTa: item.moTa || item.description || '',
       status: item.status || 'open',
       isVerified: Boolean(item.isVerified),
       isFeatured: Boolean(item.isFeatured),
@@ -244,7 +242,7 @@ export default function RestaurantsPage() {
     e.preventDefault();
     if (!formData.tenQuan.trim() || !formData.diaChi.trim()) return;
 
-    const payload: Record<string, any> = {
+    const payload: Record<string, string | boolean | number> = {
       tenQuan: formData.tenQuan,
       diaChi: formData.diaChi,
       gioMoCua: formData.gioMoCua,
@@ -302,7 +300,7 @@ export default function RestaurantsPage() {
         }));
         setIsGeneratingAi(false);
       }, 1000);
-    } catch (error) {
+    } catch {
       setIsGeneratingAi(false);
     }
   };

@@ -119,7 +119,10 @@ export function extractApiErrorMessage(
   error: unknown,
   fallback = 'Đã xảy ra lỗi. Vui lòng thử lại.',
 ): string {
-  const err = error as any;
+  const err = error as {
+    response?: { data?: { message?: unknown } };
+    message?: unknown;
+  };
   const msg = err?.response?.data?.message ?? err?.message;
   if (Array.isArray(msg)) {
     const joined = msg.filter((m) => typeof m === 'string' && m.trim()).join(', ');

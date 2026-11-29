@@ -104,7 +104,7 @@ export default function AdminLoginPage() {
       router.replace('/');
     } catch (error) {
       clearAuthStorage();
-      const status = (error as any)?.response?.status;
+      const status = (error as { response?: { status?: number } })?.response?.status;
       if (status === 401) {
         setErrorMessage('Email hoặc mật khẩu không chính xác.');
       } else {

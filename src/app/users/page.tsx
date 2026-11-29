@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Search, Filter, Edit, Trash2, Shield, Lock, Unlock, Users, Eye, CheckCircle2, X, Loader2, Heart, Award, Download, UserCheck, UserX, ShieldCheck } from 'lucide-react';
+import { Search, Filter, Edit, Trash2, Shield, Lock, Unlock, Users, Eye, X, Loader2, Heart, Download, UserCheck, UserX, ShieldCheck } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { Badge } from '@/shared/components/ui/Badge';
 import { apiClient } from '@/shared/lib/axios';
@@ -20,7 +20,7 @@ interface UserItem {
   picture?: string;
   phone?: string;
   preferences?: string[];
-  savedRestaurants?: any[];
+  savedRestaurants?: Array<{ _id?: string; tenQuan?: string } | string>;
 }
 
 export default function UsersPage() {
@@ -32,7 +32,7 @@ export default function UsersPage() {
 
   // Pagination states
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(10);
+  const limit = 10;
   const [totalPages, setTotalPages] = useState(1);
   const [totalUsers, setTotalUsers] = useState(0);
   const [totalActive, setTotalActive] = useState(0);
@@ -50,7 +50,7 @@ export default function UsersPage() {
   const fetchUsers = async () => {
     try {
       setLoading(true);
-      const params: Record<string, any> = { page, limit };
+      const params: Record<string, string | number> = { page, limit };
       if (searchQuery.trim()) params.search = searchQuery.trim();
       if (roleFilter !== 'all') params.role = roleFilter;
       if (statusFilter !== 'all') params.status = statusFilter;
@@ -342,7 +342,7 @@ export default function UsersPage() {
                             <Eye className="h-4 w-4" />
                           </button>
                           <button 
-                            onClick={() => { setSelectedUser(row); setNewRole(row.role as any); setShowEditRoleModal(true); }}
+                            onClick={() => { setSelectedUser(row); setNewRole(row.role); setShowEditRoleModal(true); }}
                             className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" 
                             title="Đổi vai trò"
                           >

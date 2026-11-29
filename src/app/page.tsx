@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import {
-  Users, Utensils, CalendarCheck, TrendingUp, Sparkles, ArrowUpRight,
+  Users, Utensils, Sparkles, ArrowUpRight,
   Clock, MessageSquare, SmilePlus, Frown, Meh, Route, Heart, Star,
-  Trophy, Award, MapPin, ChevronRight,
+  MapPin, ChevronRight,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -42,6 +42,36 @@ interface DashboardStats {
   neutralReviews: number;
 }
 
+interface RecentReviewSnippet {
+  _id: string;
+  tenNguoiDung?: string;
+  noiDung?: string;
+  sentimentLabel?: string;
+  aiSentimentLabel?: string;
+}
+
+interface RecentUserSnippet {
+  _id?: string;
+  id?: string;
+  username?: string;
+  firstName?: string;
+  lastName?: string;
+  picture?: string;
+  email?: string;
+  role?: string;
+}
+
+interface TopFavoriteSnippet {
+  _id: string;
+  tenQuan: string;
+  diaChi?: string;
+  avatarUrl?: string;
+  favoriteCount?: number;
+  count?: number;
+  tags?: string;
+  diemTrungBinh?: number;
+}
+
 export default function DashboardPage() {
   const { isAdmin } = useAdminAuth();
   const [stats, setStats] = useState<DashboardStats>({
@@ -54,9 +84,9 @@ export default function DashboardPage() {
     neutralReviews: 0,
   });
   const [isLoading, setIsLoading] = useState(true);
-  const [recentReviews, setRecentReviews] = useState<any[]>([]);
-  const [recentUsers, setRecentUsers] = useState<any[]>([]);
-  const [topFavorites, setTopFavorites] = useState<any[]>([]);
+  const [recentReviews, setRecentReviews] = useState<RecentReviewSnippet[]>([]);
+  const [recentUsers, setRecentUsers] = useState<RecentUserSnippet[]>([]);
+  const [topFavorites, setTopFavorites] = useState<TopFavoriteSnippet[]>([]);
 
   useEffect(() => {
     async function fetchAllStats() {
@@ -102,7 +132,7 @@ export default function DashboardPage() {
         }
         if (reviewsRes.status === 'fulfilled') {
           const d = reviewsRes.value.data;
-          const reviews: any[] = d?.data || [];
+          const reviews: RecentReviewSnippet[] = d?.data || [];
           newStats.totalReviews = d?.total ?? reviews.length;
           setRecentReviews(reviews.slice(0, 5));
         }
@@ -330,7 +360,7 @@ export default function DashboardPage() {
                 </Pie>
                 <Tooltip
                   contentStyle={{ backgroundColor: '#0f172a', borderRadius: '12px', color: '#fff', border: 'none' }}
-                  formatter={(val: any) => [`${val} review`, '']}
+                  formatter={(val: unknown) => [`${String(val)} review`, '']}
                 />
                 <Legend iconType="circle" layout="vertical" verticalAlign="middle" align="right" wrapperStyle={{ fontSize: '11px' }} />
               </PieChart>
@@ -479,7 +509,7 @@ export default function DashboardPage() {
                           {isPos ? '😊' : isNeg ? '😡' : '😐'}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-500 truncate mt-0.5">"{r.noiDung}"</p>
+                      <p className="text-xs text-slate-500 truncate mt-0.5">&ldquo;{r.noiDung}&rdquo;</p>
                     </div>
                   </div>
                 );

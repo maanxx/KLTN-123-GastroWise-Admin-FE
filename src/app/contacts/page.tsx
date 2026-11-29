@@ -3,10 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import {
   Mail, Search, Filter, Eye, Trash2, CheckCircle2, Loader2,
-  X, Phone, MessageSquare, Tag, Clock, AlertCircle, RefreshCw,
+  X, Phone, Clock, RefreshCw,
 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
-import { Badge } from '@/shared/components/ui/Badge';
 import { apiClient } from '@/shared/lib/axios';
 import { extractApiErrorMessage } from '@/shared/lib/auth';
 
@@ -31,8 +30,6 @@ const TOPIC_CONFIG: Record<string, { label: string; color: string; bg: string; e
   COMPLAINT: { label: 'Khiếu nại',      color: 'text-rose-700',   bg: 'bg-rose-50 border-rose-200',    emoji: '🚨' },
   OTHER:     { label: 'Khác',           color: 'text-slate-700',  bg: 'bg-slate-50 border-slate-200',   emoji: '📋' },
 };
-
-const STATUS_OPTIONS = ['CHỜ XỬ LÝ', 'ĐANG XỬ LÝ', 'ĐÃ GIẢI QUYẾT'];
 
 export default function ContactsPage() {
   const [contacts, setContacts] = useState<ContactItem[]>([]);
@@ -229,7 +226,7 @@ export default function ContactsPage() {
                         </span>
                       </td>
                       <td className="px-6 py-4 max-w-xs">
-                        <p className="text-xs text-slate-700 line-clamp-2 leading-relaxed">"{c.message}"</p>
+                        <p className="text-xs text-slate-700 line-clamp-2 leading-relaxed">&ldquo;{c.message}&rdquo;</p>
                       </td>
                       <td className="px-6 py-4">
                         {c.aiClassification && c.aiClassification !== 'Chờ phân tích' ? (
@@ -316,7 +313,7 @@ export default function ContactsPage() {
               <div>
                 <span className="text-xs font-bold uppercase text-slate-400">Nội dung</span>
                 <p className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-sm text-slate-800 mt-1 leading-relaxed">
-                  "{selectedContact.message}"
+                  &ldquo;{selectedContact.message}&rdquo;
                 </p>
               </div>
 

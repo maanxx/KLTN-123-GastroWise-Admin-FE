@@ -4,7 +4,6 @@ import React, { useState, useEffect } from 'react';
 import { 
   Plus, 
   Search, 
-  Filter, 
   Edit, 
   Trash2, 
   Sparkles, 
@@ -14,8 +13,6 @@ import {
   CheckCircle2, 
   Loader2, 
   Utensils, 
-  DollarSign, 
-  Tag, 
   Leaf,
   Download,
   Star,
@@ -50,6 +47,15 @@ interface MenuItem {
   status?: string;
   isAvailable?: boolean;
   isFeatured?: boolean;
+}
+
+interface AiScanPreview {
+  name: string;
+  description: string;
+  suggestedPrice: string;
+  category?: string;
+  isVegetarian: boolean;
+  image: string;
 }
 
 interface RestaurantOption {
@@ -94,7 +100,7 @@ export default function MenuPage() {
   // AI Generator Modal State
   const [showAiModal, setShowAiModal] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
-  const [scanResult, setScanResult] = useState<any>(null);
+  const [scanResult, setScanResult] = useState<AiScanPreview | null>(null);
   const [aiSelectedRestId, setAiSelectedRestId] = useState('');
 
   // Add / Edit Manual Modal State
@@ -154,7 +160,7 @@ export default function MenuPage() {
       );
     } catch (error) {
       console.error('Lỗi cập nhật tình trạng món ăn:', error);
-      alert('Không thể thay đổi tình trạng món ăn.');
+      alert(extractApiErrorMessage(error, 'Không thể thay đổi tình trạng món ăn.'));
     } finally {
       setActionLoadingId(null);
     }
@@ -171,7 +177,7 @@ export default function MenuPage() {
       );
     } catch (error) {
       console.error('Lỗi cập nhật nhãn Món đặc trưng:', error);
-      alert('Không thể cập nhật nhãn Món đặc trưng.');
+      alert(extractApiErrorMessage(error, 'Không thể cập nhật nhãn Món đặc trưng.'));
     } finally {
       setActionLoadingId(null);
     }
@@ -487,7 +493,7 @@ export default function MenuPage() {
               <option value="all">Tất cả Tình trạng</option>
               <option value="available">🟢 Còn món (Đang phục vụ)</option>
               <option value="unavailable">🔴 Tạm hết món</option>
-              <option value="featured">⭐ Món đặc trưng (Chef's Pick)</option>
+              <option value="featured">⭐ Món đặc trưng (Chef&apos;s Pick)</option>
             </select>
           </div>
 
@@ -726,7 +732,7 @@ export default function MenuPage() {
                     onChange={(e) => setFormData((prev) => ({ ...prev, isFeatured: e.target.checked }))}
                     className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500"
                   />
-                  <span className="font-bold text-slate-800">⭐ Món đặc trưng của quán (Chef's Special Recommendation)</span>
+                  <span className="font-bold text-slate-800">⭐ Món đặc trưng của quán (Chef&apos;s Special Recommendation)</span>
                 </label>
 
                 <label className="flex items-center gap-2 cursor-pointer pt-2 border-t border-slate-200/60">
@@ -824,7 +830,7 @@ export default function MenuPage() {
                     <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Nhận diện thành công: {scanResult.name}
                   </div>
                   <p className="text-[11px] text-slate-600 leading-relaxed italic">
-                    "{scanResult.description}"
+                    &ldquo;{scanResult.description}&rdquo;
                   </p>
                   <div className="flex items-center justify-between text-xs pt-2 border-t border-emerald-100">
                     <span className="text-slate-600">Giá đề xuất AI: <strong>{Number(scanResult.suggestedPrice).toLocaleString('vi-VN')} đ</strong></span>

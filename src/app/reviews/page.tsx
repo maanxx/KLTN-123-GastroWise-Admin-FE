@@ -61,7 +61,7 @@ export default function ReviewsPage() {
 
   // Pagination states
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(10);
+  const limit = 10;
   const [totalPages, setTotalPages] = useState(1);
   const [totalReviews, setTotalReviews] = useState(0);
 
@@ -86,7 +86,7 @@ export default function ReviewsPage() {
   const fetchReviews = async () => {
     try {
       setLoading(true);
-      const params: any = {
+      const params: Record<string, string | number> = {
         page,
         limit,
       };
@@ -525,7 +525,7 @@ export default function ReviewsPage() {
                         </div>
 
                         <p className={`text-xs line-clamp-2 leading-relaxed ${isHidden ? 'text-slate-400 italic line-through' : 'text-slate-700'}`}>
-                          "{content}"
+                          &ldquo;{content}&rdquo;
                         </p>
 
                         {/* Images preview */}
@@ -756,7 +756,7 @@ export default function ReviewsPage() {
               <div>
                 <span className="text-xs font-bold uppercase text-slate-400">Nội dung nhận xét</span>
                 <p className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-sm text-slate-800 mt-1 leading-relaxed">
-                  "{getReviewContent(selectedReview)}"
+                  &ldquo;{getReviewContent(selectedReview)}&rdquo;
                 </p>
               </div>
 

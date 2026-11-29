@@ -3,8 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import {
   Route, Search, Filter, Eye, Trash2, Loader2, X,
-  MapPin, Clock, User, Wallet, Share2, RefreshCw,
-  CheckCircle2, XCircle, Leaf, Download,
+  MapPin, Clock, Share2, RefreshCw,
+  CheckCircle2, Leaf, Download,
 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { apiClient } from '@/shared/lib/axios';
@@ -34,11 +34,11 @@ interface ItineraryItem {
   created_at?: string;
   createdAt?: string;
   confirmedAt?: string;
-  confirmedBy?: any;
+  confirmedBy?: unknown;
   cancelledAt?: string;
-  cancelledBy?: any;
+  cancelledBy?: unknown;
   completedAt?: string;
-  completedBy?: any;
+  completedBy?: unknown;
 }
 
 const STATUS_CFG: Record<string, { label: string; className: string }> = {
@@ -150,7 +150,7 @@ export default function ItinerariesPage() {
   const getUserName = (item: ItineraryItem) => {
     if (!item.user_id) return 'Khách ẩn danh';
     if (typeof item.user_id === 'string') return item.user_id;
-    const u = item.user_id as any;
+    const u = item.user_id;
     return `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.username || u.email || 'User';
   };
 
@@ -417,7 +417,7 @@ export default function ItinerariesPage() {
               {selected.prompt && (
                 <div>
                   <span className="text-xs font-bold uppercase text-slate-400">Prompt AI</span>
-                  <p className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-sm text-slate-700 mt-1 leading-relaxed italic">"{selected.prompt}"</p>
+                  <p className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-sm text-slate-700 mt-1 leading-relaxed italic">&ldquo;{selected.prompt}&rdquo;</p>
                 </div>
               )}
               <div className="grid grid-cols-2 gap-4">
