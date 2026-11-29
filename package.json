@@ -6,7 +6,8 @@
     "dev": "cross-env NODE_OPTIONS='--max-old-space-size=4096' next dev -p 3002",
     "build": "cross-env NODE_OPTIONS='--max-old-space-size=4096' next build",
     "start": "next start -p 3002",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "rm -rf .temp/test-dist && tsc -p tsconfig.test.json && node --test .temp/test-dist/shared/lib/__tests__/*.test.js && rm -rf .temp/test-dist"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.4",
