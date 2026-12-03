@@ -5,7 +5,13 @@ import { Search, Filter, Edit, Trash2, Shield, Lock, Unlock, Users, Eye, X, Load
 import { Button } from '@/shared/components/ui/Button';
 import { Badge } from '@/shared/components/ui/Badge';
 import { apiClient } from '@/shared/lib/axios';
-import { extractApiErrorMessage } from '@/shared/lib/auth';
+import {
+  CanonicalUserRole,
+  canManageTargetUser,
+  extractApiErrorMessage,
+  getAssignableRoles,
+} from '@/shared/lib/auth';
+import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
 
 interface UserItem {
   id?: string;
@@ -14,7 +20,7 @@ interface UserItem {
   email: string;
   firstName?: string;
   lastName?: string;
-  role: 'user' | 'admin' | 'owner';
+  role: CanonicalUserRole;
   status: 'active' | 'banned';
   createdAt?: string;
   picture?: string;
@@ -24,6 +30,10 @@ interface UserItem {
 }
 
 export default function UsersPage() {
+  const { currentUser } = useAdminAuth();
+  const callerRole = currentUser?.role;
+  const assignableRoles = getAssignableRoles(callerRole);
+
   const [users, setUsers] = useState<UserItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -43,7 +53,7 @@ export default function UsersPage() {
   const [selectedUser, setSelectedUser] = useState<UserItem | null>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [showEditRoleModal, setShowEditRoleModal] = useState(false);
-  const [newRole, setNewRole] = useState<'user' | 'admin' | 'owner'>('user');
+  const [newRole, setNewRole] = useState<CanonicalUserRole>('user');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Fetch Users from Backend API
@@ -64,7 +74,10 @@ export default function UsersPage() {
       const allData: UserItem[] = Array.isArray(data) ? data : [];
       setTotalActive(allData.filter(u => u.status === 'active').length);
       setTotalBanned(allData.filter(u => u.status === 'banned').length);
-      setTotalAdmins(allData.filter(u => u.role === 'admin').length);
+      setTotalAdmins(
+        allData.filter((u) => u.role === 'admin' || u.role === 'super_admin')
+          .length,
+      );
     } catch (error) {
       console.error('Lỗi khi tải danh sách người dùng:', error);
     } finally {
@@ -87,6 +100,10 @@ export default function UsersPage() {
 
   // Toggle Lock/Unlock Account
   const handleToggleStatus = async (user: UserItem) => {
+    if (!canManageTargetUser(callerRole, user.role)) {
+      alert('Chỉ Super Admin mới có quyền khóa/mở khóa tài khoản Super Admin.');
+      return;
+    }
     const targetStatus = user.status === 'banned' ? 'active' : 'banned';
     const actionText = targetStatus === 'banned' ? 'khóa' : 'mở khóa';
     if (!confirm(`Bạn có chắc chắn muốn ${actionText} tài khoản của ${user.email}?`)) return;
@@ -107,6 +124,13 @@ export default function UsersPage() {
   const handleChangeRoleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedUser) return;
+    if (
+      !canManageTargetUser(callerRole, selectedUser.role) ||
+      !assignableRoles.includes(newRole)
+    ) {
+      alert('Bạn không có quyền gán hoặc thay đổi vai trò này.');
+      return;
+    }
     try {
       setIsSubmitting(true);
       const id = selectedUser._id || selectedUser.id;
@@ -124,7 +148,12 @@ export default function UsersPage() {
   };
 
   // Delete User
-  const handleDeleteUser = async (id: string) => {
+  const handleDeleteUser = async (targetUser: UserItem) => {
+    if (!canManageTargetUser(callerRole, targetUser.role)) {
+      alert('Chỉ Super Admin mới có quyền xóa tài khoản Super Admin.');
+      return;
+    }
+    const id = targetUser._id || targetUser.id || '';
     if (!confirm('Bạn có chắc chắn muốn xóa tài khoản này vĩnh viễn?')) return;
     try {
       await apiClient.delete(`/users/${id}`);
@@ -161,6 +190,8 @@ export default function UsersPage() {
 
   const getRoleBadge = (role: string) => {
     switch (role) {
+      case 'super_admin':
+        return <Badge variant="danger" className="bg-purple-700 text-white font-bold"><ShieldCheck className="w-3 h-3 mr-1 inline" /> Super Admin</Badge>;
       case 'admin':
         return <Badge variant="danger" className="bg-rose-500 text-white font-bold"><Shield className="w-3 h-3 mr-1 inline" /> Admin</Badge>;
       case 'owner':
@@ -245,6 +276,7 @@ export default function UsersPage() {
             <option value="user">Khách hàng (User)</option>
             <option value="owner">Chủ nhà hàng (Owner)</option>
             <option value="admin">Quản trị viên (Admin)</option>
+            <option value="super_admin">Super Admin</option>
           </select>
           <select
             value={statusFilter}
@@ -341,37 +373,48 @@ export default function UsersPage() {
                           >
                             <Eye className="h-4 w-4" />
                           </button>
-                          <button 
-                            onClick={() => { setSelectedUser(row); setNewRole(row.role); setShowEditRoleModal(true); }}
-                            className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" 
-                            title="Đổi vai trò"
-                          >
-                            <Edit className="h-4 w-4" />
-                          </button>
-                          {row.status === 'banned' ? (
-                            <button 
-                              onClick={() => handleToggleStatus(row)}
-                              className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" 
-                              title="Mở khóa tài khoản"
-                            >
-                              <Unlock className="h-4 w-4" />
-                            </button>
+                          {canManageTargetUser(callerRole, row.role) ? (
+                            <>
+                              <button
+                                onClick={() => { setSelectedUser(row); setNewRole(row.role); setShowEditRoleModal(true); }}
+                                className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                                title="Đổi vai trò"
+                              >
+                                <Edit className="h-4 w-4" />
+                              </button>
+                              {row.status === 'banned' ? (
+                                <button
+                                  onClick={() => handleToggleStatus(row)}
+                                  className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                                  title="Mở khóa tài khoản"
+                                >
+                                  <Unlock className="h-4 w-4" />
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => handleToggleStatus(row)}
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                  title="Khóa tài khoản"
+                                >
+                                  <Lock className="h-4 w-4" />
+                                </button>
+                              )}
+                              <button
+                                onClick={() => handleDeleteUser(row)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                title="Xóa tài khoản"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </>
                           ) : (
-                            <button 
-                              onClick={() => handleToggleStatus(row)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors" 
-                              title="Khóa tài khoản"
+                            <span
+                              className="px-2 py-1 text-[11px] font-medium text-purple-700 bg-purple-50 rounded-lg"
+                              title="Chỉ Super Admin mới có quyền quản lý tài khoản Super Admin"
                             >
-                              <Lock className="h-4 w-4" />
-                            </button>
+                              Protected
+                            </span>
                           )}
-                          <button 
-                            onClick={() => handleDeleteUser(userId)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors" 
-                            title="Xóa tài khoản"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
                         </div>
                       </td>
                     </tr>
@@ -542,9 +585,26 @@ export default function UsersPage() {
                   />
                   <div>
                     <div className="font-bold text-sm text-rose-600">Admin (Quản trị hệ thống)</div>
-                    <div className="text-xs text-slate-500">Toàn quyền kiểm soát tài khoản và dữ liệu</div>
+                    <div className="text-xs text-slate-500">Quản lý người dùng và vận hành hệ thống (không gồm Super Admin)</div>
                   </div>
                 </label>
+
+                {assignableRoles.includes('super_admin') && (
+                  <label className="flex items-center gap-3 p-3 rounded-xl border border-purple-200 bg-purple-50/40 hover:bg-purple-50 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="role"
+                      value="super_admin"
+                      checked={newRole === 'super_admin'}
+                      onChange={() => setNewRole('super_admin')}
+                      className="text-purple-700 focus:ring-purple-500"
+                    />
+                    <div>
+                      <div className="font-bold text-sm text-purple-700">Super Admin (Quản trị tối cao)</div>
+                      <div className="text-xs text-slate-500">Toàn quyền quản trị hệ thống, vai trò và tài khoản Admin</div>
+                    </div>
+                  </label>
+                )}
               </div>
 
               <div className="pt-3 flex justify-end gap-2 border-t border-slate-100">

@@ -9,8 +9,9 @@ const LEGACY_STORAGE_KEYS = [
   'user',
 ] as const;
 
-export const ALLOWED_PORTAL_ROLES = ['admin', 'owner'] as const;
+export const ALLOWED_PORTAL_ROLES = ['super_admin', 'admin', 'owner'] as const;
 export type PortalRole = (typeof ALLOWED_PORTAL_ROLES)[number];
+export type CanonicalUserRole = 'user' | 'owner' | 'admin' | 'super_admin';
 
 export const ADMIN_ONLY_ROUTE_PREFIXES = [
   '/users',
@@ -36,11 +37,40 @@ export const AUTH_UNAUTHORIZED_EVENT = 'gastrowise:auth-unauthorized';
 export function isAllowedPortalRole(
   role?: string | null,
 ): role is PortalRole {
-  return role === 'admin' || role === 'owner';
+  return role === 'super_admin' || role === 'admin' || role === 'owner';
+}
+
+export function isSuperAdminRole(role?: string | null): boolean {
+  return role === 'super_admin';
 }
 
 export function isAdminRole(role?: string | null): boolean {
-  return role === 'admin';
+  return role === 'admin' || role === 'super_admin';
+}
+
+export function canManageTargetUser(
+  actorRole?: string | null,
+  targetRole?: string | null,
+): boolean {
+  if (!isAdminRole(actorRole)) {
+    return false;
+  }
+  if (actorRole !== 'super_admin' && targetRole === 'super_admin') {
+    return false;
+  }
+  return true;
+}
+
+export function getAssignableRoles(
+  actorRole?: string | null,
+): readonly CanonicalUserRole[] {
+  if (actorRole === 'super_admin') {
+    return ['user', 'owner', 'admin', 'super_admin'];
+  }
+  if (actorRole === 'admin') {
+    return ['user', 'owner', 'admin'];
+  }
+  return [];
 }
 
 export function canAccessAdminRoute(

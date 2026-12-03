@@ -126,6 +126,7 @@ export default function ReviewsPage() {
 
   // Toggle Hide / Display (Moderation)
   const handleToggleStatus = async (review: ReviewItem) => {
+    if (!isAdmin) return;
     const isCurrentlyHidden = review.status === 'hidden';
     const nextStatus = isCurrentlyHidden ? 'active' : 'hidden';
     
@@ -149,6 +150,7 @@ export default function ReviewsPage() {
 
   // Toggle Pin / Featured
   const handleToggleFeatured = async (review: ReviewItem) => {
+    if (!isAdmin) return;
     const nextFeatured = !review.isFeatured;
     const nextPinnedAt = nextFeatured ? new Date().toISOString() : null;
 
@@ -181,6 +183,7 @@ export default function ReviewsPage() {
 
   // Delete / Hard Remove Action
   const handleDeleteReview = async (id: string) => {
+    if (!isAdmin) return;
     if (!confirm('Bạn có chắc chắn muốn xóa vĩnh viễn bài đánh giá này khỏi cơ sở dữ liệu?')) return;
     try {
       setActionLoadingId(id);

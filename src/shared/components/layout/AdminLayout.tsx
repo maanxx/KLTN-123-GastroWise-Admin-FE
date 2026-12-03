@@ -30,11 +30,13 @@ import {
   getStoredAccessToken,
   isAdminRole,
   isAllowedPortalRole,
+  isSuperAdminRole,
   setAuthSession,
 } from '@/shared/lib/auth';
 
 interface AdminAuthContextValue {
   currentUser: AdminPortalUser | null;
+  isSuperAdmin: boolean;
   isAdmin: boolean;
   isOwner: boolean;
   logout: () => Promise<void>;
@@ -42,6 +44,7 @@ interface AdminAuthContextValue {
 
 const AdminAuthContext = createContext<AdminAuthContextValue>({
   currentUser: null,
+  isSuperAdmin: false,
   isAdmin: false,
   isOwner: false,
   logout: async () => {},
@@ -255,7 +258,8 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
                     {currentUser?.role || 'user'}
                   </span>
                   . Khu vực Dashboard này chỉ dành riêng cho{' '}
-                  <b>Quản trị viên (Admin)</b> và <b>Chủ nhà hàng (Owner)</b>.
+                  <b>Quản trị viên (Super Admin / Admin)</b> và{' '}
+                  <b>Chủ nhà hàng (Owner)</b>.
                 </>
               )}
             </p>
@@ -282,13 +286,14 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const isSuperAdmin = isSuperAdminRole(currentUser?.role);
   const isAdmin = isAdminRole(currentUser?.role);
   const isOwner = currentUser?.role === 'owner';
   const visibleMenus = sidebarMenus.filter((item) => isAdmin || !item.adminOnly);
 
   return (
     <AdminAuthContext.Provider
-      value={{ currentUser, isAdmin, isOwner, logout: handleLogout }}
+      value={{ currentUser, isSuperAdmin, isAdmin, isOwner, logout: handleLogout }}
     >
       <div className="flex h-screen bg-slate-50 overflow-hidden">
         {/* Sidebar */}
@@ -387,7 +392,11 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
                       'Admin'}
                   </p>
                   <p className="text-xs text-slate-500 mt-1">
-                    {isAdmin ? 'Super Admin' : 'Chủ Nhà Hàng (Owner)'}
+                    {isSuperAdmin
+                      ? 'Super Admin'
+                      : isAdmin
+                        ? 'Quản trị viên (Admin)'
+                        : 'Chủ Nhà Hàng (Owner)'}
                   </p>
                 </div>
                 <div className="h-9 w-9 rounded-full bg-primary-100 flex items-center justify-center border-2 border-white shadow-sm text-primary-700 font-bold uppercase">
