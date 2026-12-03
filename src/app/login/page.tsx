@@ -95,7 +95,7 @@ export default function AdminLoginPage() {
       if (!isAllowedPortalRole(user.role)) {
         clearAuthStorage();
         setErrorMessage(
-          `Tài khoản có vai trò "${user.role || 'user'}" không có quyền truy cập GastroWise Admin Portal (chỉ dành cho Admin hoặc Owner).`,
+          `Tài khoản có vai trò "${user.role || 'user'}" không có quyền truy cập GastroWise Admin Portal (chỉ dành cho Super Admin, Admin hoặc Owner).`,
         );
         return;
       }
@@ -143,7 +143,7 @@ export default function AdminLoginPage() {
           </h1>
           <p className="text-xs text-slate-400 mt-1.5 flex items-center justify-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            Cổng Quản Trị & Đối Tác Nhà Hàng (Admin / Owner)
+            Cổng Quản Trị & Đối Tác Nhà Hàng (Super Admin / Admin / Owner)
           </p>
         </div>
 

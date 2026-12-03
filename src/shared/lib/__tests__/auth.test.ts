@@ -5,12 +5,15 @@ import {
   ADMIN_ONLY_ROUTE_PREFIXES,
   ADMIN_USER_KEY,
   canAccessAdminRoute,
+  canManageTargetUser,
   clearAuthStorage,
   extractApiErrorMessage,
+  getAssignableRoles,
   getStoredAccessToken,
   getStoredUser,
   isAdminRole,
   isAllowedPortalRole,
+  isSuperAdminRole,
   setAuthSession,
 } from '../auth';
 
@@ -43,24 +46,51 @@ function createMockWindow(options: MockStorageOptions = {}) {
 }
 
 describe('Portal Role & RBAC Helpers', () => {
-  it('allows only admin and owner roles into Admin Portal', () => {
+  it('allows super_admin, admin, and owner roles into Admin Portal', () => {
+    assert.equal(isAllowedPortalRole('super_admin'), true);
     assert.equal(isAllowedPortalRole('admin'), true);
     assert.equal(isAllowedPortalRole('owner'), true);
 
     assert.equal(isAllowedPortalRole('user'), false);
     assert.equal(isAllowedPortalRole('merchant'), false);
+    assert.equal(isAllowedPortalRole('restaurant_owner'), false);
     assert.equal(isAllowedPortalRole('ADMIN'), false);
     assert.equal(isAllowedPortalRole(''), false);
     assert.equal(isAllowedPortalRole(null), false);
     assert.equal(isAllowedPortalRole(undefined), false);
   });
 
-  it('identifies admin role strictly for Admin-only capabilities', () => {
+  it('identifies admin and super_admin roles accurately for Admin capabilities', () => {
+    assert.equal(isSuperAdminRole('super_admin'), true);
+    assert.equal(isSuperAdminRole('admin'), false);
+    assert.equal(isSuperAdminRole('owner'), false);
+
+    assert.equal(isAdminRole('super_admin'), true);
     assert.equal(isAdminRole('admin'), true);
     assert.equal(isAdminRole('owner'), false);
     assert.equal(isAdminRole('user'), false);
     assert.equal(isAdminRole(null), false);
     assert.equal(isAdminRole(undefined), false);
+  });
+
+  it('enforces super_admin > admin user management hierarchy in UI helpers', () => {
+    assert.equal(canManageTargetUser('super_admin', 'super_admin'), true);
+    assert.equal(canManageTargetUser('super_admin', 'admin'), true);
+    assert.equal(canManageTargetUser('admin', 'super_admin'), false);
+    assert.equal(canManageTargetUser('admin', 'admin'), true);
+    assert.equal(canManageTargetUser('admin', 'owner'), true);
+    assert.equal(canManageTargetUser('admin', 'user'), true);
+    assert.equal(canManageTargetUser('owner', 'user'), false);
+
+    assert.deepEqual(getAssignableRoles('super_admin'), [
+      'user',
+      'owner',
+      'admin',
+      'super_admin',
+    ]);
+    assert.deepEqual(getAssignableRoles('admin'), ['user', 'owner', 'admin']);
+    assert.deepEqual(getAssignableRoles('owner'), []);
+    assert.deepEqual(getAssignableRoles('user'), []);
   });
 
   it('denies all routes when role is not an allowed portal role', () => {
@@ -100,6 +130,7 @@ describe('Portal Role & RBAC Helpers', () => {
     ];
 
     for (const pathname of adminOnlyPaths) {
+      assert.equal(canAccessAdminRoute(pathname, 'super_admin'), true);
       assert.equal(canAccessAdminRoute(pathname, 'admin'), true);
       assert.equal(canAccessAdminRoute(pathname, 'owner'), false);
     }
