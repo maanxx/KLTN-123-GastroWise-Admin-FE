@@ -6,6 +6,7 @@ import {
   RecordReviewDecision,
   buildAdminRestaurantCountParams,
   buildAdminRestaurantListParams,
+  buildEditableStatusPayload,
   buildPreviewPayload,
   buildReviewPayload,
   describeAuditAction,
@@ -16,6 +17,7 @@ import {
   formatDistanceMeters,
   formatSimilarity,
   getRestaurantReviewBadge,
+  isStatusLockedForReview,
   needsAdminReview,
   normalizeReviewQueueResponse,
   validatePreviewFile,
@@ -193,5 +195,20 @@ describe('Restaurant review badge', () => {
     assert.equal(needsAdminReview({ requiresManualReview: true, status: 'open' }), true);
     assert.equal(needsAdminReview({ status: 'pending' }), true);
     assert.equal(needsAdminReview({ status: 'closed', reviewStatus: 'rejected' }), false);
+  });
+});
+
+describe('Edit form status', () => {
+  it('locks the status of a pending restaurant and omits it from the payload', () => {
+    const pending = { status: 'pending', requiresManualReview: true };
+    assert.equal(isStatusLockedForReview(pending), true);
+    assert.deepEqual(buildEditableStatusPayload(pending, 'open'), {});
+  });
+
+  it('keeps status editable for other restaurants and for new ones', () => {
+    for (const restaurant of [null, undefined, { status: 'open' }, { status: 'closed' }]) {
+      assert.equal(isStatusLockedForReview(restaurant), false);
+      assert.deepEqual(buildEditableStatusPayload(restaurant, 'closed'), { status: 'closed' });
+    }
   });
 });

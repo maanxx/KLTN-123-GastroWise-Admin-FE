@@ -332,3 +332,16 @@ export function getRestaurantReviewBadge(
 export function needsAdminReview(restaurant: RestaurantReviewFlags): boolean {
   return restaurant.requiresManualReview === true || restaurant.status === 'pending';
 }
+
+// A pending restaurant only changes status through the review flow, so the
+// edit form must not send a status for it.
+export function isStatusLockedForReview(restaurant?: RestaurantReviewFlags | null): boolean {
+  return restaurant?.status === 'pending';
+}
+
+export function buildEditableStatusPayload(
+  restaurant: RestaurantReviewFlags | null | undefined,
+  formStatus: string,
+): { status?: string } {
+  return isStatusLockedForReview(restaurant) ? {} : { status: formStatus };
+}

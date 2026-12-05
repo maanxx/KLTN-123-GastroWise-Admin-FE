@@ -28,6 +28,8 @@ import { extractApiErrorMessage } from '@/shared/lib/auth';
 import { Badge } from '@/shared/components/ui/Badge';
 import {
   buildAdminRestaurantListParams,
+  buildEditableStatusPayload,
+  isStatusLockedForReview,
   getRestaurantReviewBadge,
   needsAdminReview,
 } from '@/shared/lib/data-quality';
@@ -263,7 +265,7 @@ export default function RestaurantsPage() {
       giaCa: formData.giaCa,
       tags: formData.tags,
       moTa: formData.moTa,
-      status: formData.status,
+      ...buildEditableStatusPayload(editingRestaurant, formData.status),
     };
 
     if (isAdmin) {
@@ -818,14 +820,20 @@ export default function RestaurantsPage() {
               <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-700">Trạng thái hoạt động</label>
-                  <select
-                    value={formData.status}
-                    onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value }))}
-                    className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
-                  >
-                    <option value="open">🟢 Đang mở cửa</option>
-                    <option value="closed">🔴 Tạm đóng</option>
-                  </select>
+                  {isStatusLockedForReview(editingRestaurant) ? (
+                    <span className="px-3 py-1.5 bg-amber-50 border border-amber-200 rounded-lg text-xs font-semibold text-amber-700">
+                      Chờ duyệt (đổi qua luồng duyệt)
+                    </span>
+                  ) : (
+                    <select
+                      value={formData.status}
+                      onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value }))}
+                      className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
+                    >
+                      <option value="open">🟢 Đang mở cửa</option>
+                      <option value="closed">🔴 Tạm đóng</option>
+                    </select>
+                  )}
                 </div>
 
                 {isAdmin && (
