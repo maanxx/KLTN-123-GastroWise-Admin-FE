@@ -118,7 +118,7 @@ describe('Portal Role & RBAC Helpers', () => {
   });
 
   it('restricts Admin-only route prefixes exclusively to admin role', () => {
-    assert.deepEqual([...ADMIN_ONLY_ROUTE_PREFIXES], ['/users', '/itineraries', '/contacts']);
+    assert.deepEqual([...ADMIN_ONLY_ROUTE_PREFIXES], ['/users', '/itineraries', '/contacts', '/data-quality']);
 
     const adminOnlyPaths = [
       '/users',
@@ -127,6 +127,8 @@ describe('Portal Role & RBAC Helpers', () => {
       '/itineraries/all',
       '/contacts',
       '/contacts/pending',
+      '/data-quality',
+      '/data-quality/review',
     ];
 
     for (const pathname of adminOnlyPaths) {
@@ -137,6 +139,8 @@ describe('Portal Role & RBAC Helpers', () => {
 
     // Prefix boundary check: partial segment matches are not treated as child routes
     assert.equal(canAccessAdminRoute('/users-info', 'owner'), true);
+    assert.equal(canAccessAdminRoute('/data-quality', 'user'), false);
+    assert.equal(canAccessAdminRoute('/data-quality', undefined), false);
   });
 });
 

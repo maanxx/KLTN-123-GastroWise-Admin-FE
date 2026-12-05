@@ -25,6 +25,16 @@ import { Button } from '@/shared/components/ui/Button';
 import { apiClient } from '@/shared/lib/axios';
 import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
 import { extractApiErrorMessage } from '@/shared/lib/auth';
+import { Badge } from '@/shared/components/ui/Badge';
+import {
+  buildAdminRestaurantListParams,
+  buildEditableStatusPayload,
+  isStatusLockedForReview,
+  getRestaurantReviewBadge,
+  needsAdminReview,
+} from '@/shared/lib/data-quality';
+import Link from 'next/link';
+import { ReviewHistoryModal } from '@/modules/data-quality/ReviewHistoryModal';
 
 interface RestaurantItem {
   _id: string;
@@ -43,6 +53,9 @@ interface RestaurantItem {
   slug?: string;
   moTa?: string;
   description?: string;
+  requiresManualReview?: boolean;
+  reviewStatus?: string;
+  quarantineReason?: string;
 }
 
 export default function RestaurantsPage() {
@@ -54,6 +67,7 @@ export default function RestaurantsPage() {
   const [badgeFilter, setBadgeFilter] = useState<string>('all');
   const [selectedRestaurant, setSelectedRestaurant] = useState<RestaurantItem | null>(null);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const [historyRestaurant, setHistoryRestaurant] = useState<RestaurantItem | null>(null);
   
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
@@ -83,7 +97,7 @@ export default function RestaurantsPage() {
     setIsLoading(true);
     try {
       const res = await apiClient.get('/restaurants', {
-        params: { page: 1, limit: 100 },
+        params: buildAdminRestaurantListParams(),
       });
       const data = res.data?.data || res.data || [];
       setRestaurants(Array.isArray(data) ? data : []);
@@ -168,9 +182,11 @@ export default function RestaurantsPage() {
     // Status Filter
     let matchStatus = true;
     if (statusFilter === 'open') {
-      matchStatus = r.status !== 'closed';
+      matchStatus = r.status !== 'closed' && r.status !== 'pending';
     } else if (statusFilter === 'closed') {
       matchStatus = r.status === 'closed';
+    } else if (statusFilter === 'review') {
+      matchStatus = needsAdminReview(r);
     }
 
     // Badge Filter
@@ -249,7 +265,7 @@ export default function RestaurantsPage() {
       giaCa: formData.giaCa,
       tags: formData.tags,
       moTa: formData.moTa,
-      status: formData.status,
+      ...buildEditableStatusPayload(editingRestaurant, formData.status),
     };
 
     if (isAdmin) {
@@ -356,6 +372,7 @@ export default function RestaurantsPage() {
               <option value="all">Tất cả Trạng thái</option>
               <option value="open">🟢 Đang mở cửa</option>
               <option value="closed">🔴 Tạm đóng</option>
+              <option value="review">🟡 Cần duyệt / Chờ duyệt</option>
             </select>
           </div>
 
@@ -416,6 +433,7 @@ export default function RestaurantsPage() {
                     const isVerified = Boolean(row.isVerified);
                     const isFeatured = Boolean(row.isFeatured);
                     const isRowBusy = actionLoadingId === rowId;
+                    const reviewBadge = getRestaurantReviewBadge(row);
 
                     return (
                       <tr key={rowId} className="hover:bg-slate-50/70 transition-colors">
@@ -439,6 +457,11 @@ export default function RestaurantsPage() {
                                 )}
                               </div>
                               <div className="text-xs text-slate-500 line-clamp-1 mt-0.5">{row.diaChi}</div>
+                              {reviewBadge && (
+                                <Badge variant={reviewBadge.variant} className="mt-1">
+                                  {reviewBadge.label}
+                                </Badge>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -476,7 +499,16 @@ export default function RestaurantsPage() {
                         {/* Status & Quick Toggle Strip */}
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-1.5">
-                            {/* Toggle Open/Closed */}
+                            {/* Toggle Open/Closed (pending submissions go through the review flow) */}
+                            {row.status === 'pending' ? (
+                              <span
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border bg-amber-50 text-amber-700 border-amber-200"
+                                title="Quán chờ duyệt: duyệt hoặc từ chối tại trang Chất lượng dữ liệu & Duyệt quán"
+                              >
+                                <span className="w-2 h-2 rounded-full bg-amber-500" />
+                                Chờ duyệt
+                              </span>
+                            ) : (
                             <button
                               onClick={() => handleToggleStatus(row)}
                               disabled={isRowBusy}
@@ -490,6 +522,7 @@ export default function RestaurantsPage() {
                               <span className={`w-2 h-2 rounded-full ${isOpen ? 'bg-emerald-500' : 'bg-rose-500'}`} />
                               {isOpen ? 'Mở cửa' : 'Tạm đóng'}
                             </button>
+                            )}
 
                             {isAdmin && (
                               <>
@@ -604,6 +637,7 @@ export default function RestaurantsPage() {
 
             {/* Badges in modal */}
             <div className="flex flex-wrap gap-2 mb-4">
+              {selectedRestaurant.status !== 'pending' && (
               <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
                 selectedRestaurant.status !== 'closed'
                   ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
@@ -611,6 +645,12 @@ export default function RestaurantsPage() {
               }`}>
                 {selectedRestaurant.status !== 'closed' ? '🟢 Đang mở cửa' : '🔴 Tạm đóng'}
               </span>
+              )}
+
+              {(() => {
+                const badge = getRestaurantReviewBadge(selectedRestaurant);
+                return badge ? <Badge variant={badge.variant}>{badge.label}</Badge> : null;
+              })()}
 
               {selectedRestaurant.isVerified && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
@@ -624,6 +664,25 @@ export default function RestaurantsPage() {
                 </span>
               )}
             </div>
+
+            {needsAdminReview(selectedRestaurant) && (
+              <div className="mb-4 p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
+                Quán đang chờ duyệt nên chưa hiển thị công khai
+                {selectedRestaurant.quarantineReason ? ` (lý do: ${selectedRestaurant.quarantineReason})` : ''}.
+                Nút &quot;Mở cửa lại&quot; không gỡ cờ duyệt.
+                {isAdmin ? (
+                  <>
+                    {' '}Hãy duyệt hoặc từ chối tại{' '}
+                    <Link href="/data-quality?tab=review" className="font-bold underline">
+                      Chất lượng dữ liệu &amp; Duyệt quán
+                    </Link>
+                    .
+                  </>
+                ) : (
+                  ' Quản trị viên sẽ duyệt quán này.'
+                )}
+              </div>
+            )}
 
             <div className="h-44 w-full rounded-2xl overflow-hidden mb-4 border border-slate-200">
               <img
@@ -662,16 +721,32 @@ export default function RestaurantsPage() {
               <Button 
                 variant="outline" 
                 size="sm"
+                disabled={selectedRestaurant.status === 'pending'}
                 onClick={() => handleToggleStatus(selectedRestaurant)}
                 className={selectedRestaurant.status === 'closed' ? 'text-emerald-700 border-emerald-300' : 'text-rose-700 border-rose-300'}
               >
                 {selectedRestaurant.status === 'closed' ? 'Mở cửa lại quán' : 'Tạm đóng cửa quán'}
               </Button>
 
-              <Button onClick={() => setSelectedRestaurant(null)}>Đóng</Button>
+              <div className="flex gap-2">
+                {isAdmin && (
+                  <Button variant="outline" size="sm" onClick={() => setHistoryRestaurant(selectedRestaurant)}>
+                    Lịch sử duyệt
+                  </Button>
+                )}
+                <Button onClick={() => setSelectedRestaurant(null)}>Đóng</Button>
+              </div>
             </div>
           </div>
         </div>
+      )}
+
+      {historyRestaurant && (
+        <ReviewHistoryModal
+          restaurantId={historyRestaurant._id || historyRestaurant.id || ''}
+          restaurantName={historyRestaurant.tenQuan}
+          onClose={() => setHistoryRestaurant(null)}
+        />
       )}
 
       {/* Modal Form: Add or Edit Restaurant */}
@@ -745,14 +820,20 @@ export default function RestaurantsPage() {
               <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-700">Trạng thái hoạt động</label>
-                  <select
-                    value={formData.status}
-                    onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value }))}
-                    className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
-                  >
-                    <option value="open">🟢 Đang mở cửa</option>
-                    <option value="closed">🔴 Tạm đóng</option>
-                  </select>
+                  {isStatusLockedForReview(editingRestaurant) ? (
+                    <span className="px-3 py-1.5 bg-amber-50 border border-amber-200 rounded-lg text-xs font-semibold text-amber-700">
+                      Chờ duyệt (đổi qua luồng duyệt)
+                    </span>
+                  ) : (
+                    <select
+                      value={formData.status}
+                      onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value }))}
+                      className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
+                    >
+                      <option value="open">🟢 Đang mở cửa</option>
+                      <option value="closed">🔴 Tạm đóng</option>
+                    </select>
+                  )}
                 </div>
 
                 {isAdmin && (

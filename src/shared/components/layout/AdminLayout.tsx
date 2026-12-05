@@ -18,6 +18,7 @@ import {
   Route,
   Mail,
   Loader2,
+  ClipboardCheck,
 } from 'lucide-react';
 
 import { AiCopilot } from '@/shared/components/ui/AiCopilot';
@@ -66,6 +67,7 @@ const sidebarMenus: SidebarMenuItem[] = [
   { name: 'Tổng quan (Dashboard)', href: '/', icon: LayoutDashboard },
   { name: 'Quản lý Nhà hàng', href: '/restaurants', icon: Utensils },
   { name: 'Quản lý Thực đơn', href: '/menu', icon: BookOpen },
+  { name: 'Chất lượng dữ liệu & Duyệt quán', href: '/data-quality', icon: ClipboardCheck, adminOnly: true },
   { name: 'Quản lý Lộ trình AI', href: '/itineraries', icon: Route, isAi: true, adminOnly: true },
   { name: 'Quản lý Đánh giá', href: '/reviews', icon: MessageSquare },
   { name: 'Quản lý Liên hệ', href: '/contacts', icon: Mail, adminOnly: true },
