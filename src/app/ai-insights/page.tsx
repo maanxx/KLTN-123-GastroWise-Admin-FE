@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Sparkles, TrendingUp, AlertTriangle, MessageSquareHeart, Zap, Download, Printer, CheckCircle2, BarChart2, ArrowUpRight } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { apiClient } from '@/shared/lib/axios';
+import { buildAdminRestaurantCountParams } from '@/shared/lib/data-quality';
 
 export default function AiInsightsPage() {
   const [stats, setStats] = useState({
@@ -18,7 +19,7 @@ export default function AiInsightsPage() {
   const fetchMetrics = async () => {
     try {
       const [restRes, revStatsRes, topFavRes] = await Promise.all([
-        apiClient.get('/restaurants?limit=1').catch(() => ({ data: { total: 0 } })),
+        apiClient.get('/restaurants', { params: buildAdminRestaurantCountParams() }).catch(() => ({ data: { total: 0 } })),
         apiClient.get('/reviews/stats').catch(() => ({ data: { totalReviews: 0, positivePercent: 0 } })),
         apiClient.get('/favorites/top?limit=1').catch(() => ({ data: [] }))
       ]);

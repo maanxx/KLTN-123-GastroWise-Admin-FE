@@ -20,6 +20,7 @@ import {
   Legend,
 } from 'recharts';
 import { apiClient } from '@/shared/lib/axios';
+import { buildAdminRestaurantCountParams } from '@/shared/lib/data-quality';
 import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
 
 const activityChartData = [
@@ -101,7 +102,7 @@ export default function DashboardPage() {
           favoritesRes,
           reviewStatsRes,
         ] = await Promise.allSettled([
-          apiClient.get('/restaurants', { params: { limit: 1 } }),
+          apiClient.get('/restaurants', { params: buildAdminRestaurantCountParams() }),
           isAdmin ? apiClient.get('/users', { params: { limit: 5 } }) : Promise.resolve(null),
           apiClient.get('/reviews/all', { params: { limit: 5 } }),
           isAdmin ? apiClient.get('/itineraries/all') : Promise.resolve(null),
