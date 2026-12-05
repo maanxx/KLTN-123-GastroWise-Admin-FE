@@ -17,6 +17,7 @@ export const ADMIN_ONLY_ROUTE_PREFIXES = [
   '/users',
   '/itineraries',
   '/contacts',
+  '/data-quality',
 ] as const;
 
 export interface AdminPortalUser {

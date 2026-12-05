@@ -21,6 +21,7 @@ import {
 import { Button } from '@/shared/components/ui/Button';
 import { Badge } from '@/shared/components/ui/Badge';
 import { apiClient } from '@/shared/lib/axios';
+import { buildAdminRestaurantListParams } from '@/shared/lib/data-quality';
 import { extractApiErrorMessage } from '@/shared/lib/auth';
 
 interface MenuItem {
@@ -125,7 +126,7 @@ export default function MenuPage() {
       setLoading(true);
       const [menuRes, restRes] = await Promise.all([
         apiClient.get('/dishes', { params: { page: 1, limit: 100 } }),
-        apiClient.get('/restaurants', { params: { page: 1, limit: 100 } }),
+        apiClient.get('/restaurants', { params: buildAdminRestaurantListParams() }),
       ]);
 
       const items = Array.isArray(menuRes.data) ? menuRes.data : menuRes.data?.data || [];
