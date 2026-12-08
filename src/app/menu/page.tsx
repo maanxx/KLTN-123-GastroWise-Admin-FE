@@ -23,6 +23,7 @@ import { Badge } from '@/shared/components/ui/Badge';
 import { apiClient } from '@/shared/lib/axios';
 import { buildAdminRestaurantListParams } from '@/shared/lib/data-quality';
 import { extractApiErrorMessage } from '@/shared/lib/auth';
+import { normalizeMenuItemImage } from '@/shared/lib/menu-item-image';
 
 interface MenuItem {
   _id: string;
@@ -376,7 +377,7 @@ export default function MenuPage() {
         isVegetarian: formData.isVegetarian,
         isAvailable: formData.isAvailable,
         isFeatured: formData.isFeatured,
-        image: formData.image || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80',
+        image: normalizeMenuItemImage(formData.image),
         tags: formData.tags ? formData.tags.split(',').map((t) => t.trim()) : ['Hot']
       };
 

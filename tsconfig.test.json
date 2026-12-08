@@ -14,6 +14,7 @@
     "src/shared/lib/auth.ts",
     "src/shared/lib/axios.ts",
     "src/shared/lib/data-quality.ts",
+    "src/shared/lib/menu-item-image.ts",
     "src/shared/lib/__tests__/**/*.ts"
   ]
 }
