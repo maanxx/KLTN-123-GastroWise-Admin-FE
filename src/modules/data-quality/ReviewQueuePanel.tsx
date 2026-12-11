@@ -6,6 +6,7 @@ import { Button } from '@/shared/components/ui/Button';
 import { Badge } from '@/shared/components/ui/Badge';
 import { apiClient } from '@/shared/lib/axios';
 import { extractApiErrorMessage } from '@/shared/lib/auth';
+import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
 import {
   REVIEW_NOTE_MAX_LENGTH,
   REVIEW_QUEUE_PAGE_SIZE,
@@ -28,6 +29,9 @@ function describeOrigin(item: ReviewQueueItem): string {
 }
 
 export function ReviewQueuePanel() {
+  const { can } = useAdminAuth();
+  const canApprove = can('data_quality.approve');
+  const canReject = can('data_quality.reject');
   const [page, setPage] = useState(1);
   const [queue, setQueue] = useState<ReviewQueueResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -73,6 +77,10 @@ export function ReviewQueuePanel() {
 
   const submitAction = async () => {
     if (!action) return;
+    if (!(action.decision === 'approve' ? canApprove : canReject)) {
+      setActionError(`Bạn cần quyền data_quality.${action.decision} để thực hiện thao tác này.`);
+      return;
+    }
     const inputError = validateReviewInput(action.decision, note);
     if (inputError) {
       setActionError(inputError);
@@ -106,6 +114,11 @@ export function ReviewQueuePanel() {
         <div className="text-sm text-slate-600">
           Quán bị gắn cờ cần duyệt khi nhập dữ liệu hoặc do chủ quán gửi lên. Quán chỉ hiển thị công khai sau khi được duyệt.
           {queue && <span className="ml-1 font-semibold text-slate-800">Tổng: {queue.total}</span>}
+          {!canApprove && !canReject && (
+            <span className="block mt-1 text-xs text-amber-700" data-testid="review-queue-read-only">
+              Chế độ chỉ xem: cần quyền data_quality.approve hoặc data_quality.reject để duyệt quán.
+            </span>
+          )}
         </div>
         <Button variant="outline" size="sm" icon={<RefreshCw className="h-4 w-4" />} onClick={() => fetchQueue(page)} disabled={isLoading}>
           Tải lại
@@ -172,12 +185,16 @@ export function ReviewQueuePanel() {
                         <td className="px-4 py-3 text-xs">{formatReviewDateTime(item.updatedAt ?? item.createdAt)}</td>
                         <td className="px-4 py-3">
                           <div className="flex justify-end gap-1.5 whitespace-nowrap">
-                            <Button size="sm" icon={<Check className="h-3.5 w-3.5" />} onClick={() => openAction(item, 'approve')}>
-                              Duyệt
-                            </Button>
-                            <Button size="sm" variant="danger" icon={<X className="h-3.5 w-3.5" />} onClick={() => openAction(item, 'reject')}>
-                              Từ chối
-                            </Button>
+                            {canApprove && (
+                              <Button size="sm" icon={<Check className="h-3.5 w-3.5" />} onClick={() => openAction(item, 'approve')}>
+                                Duyệt
+                              </Button>
+                            )}
+                            {canReject && (
+                              <Button size="sm" variant="danger" icon={<X className="h-3.5 w-3.5" />} onClick={() => openAction(item, 'reject')}>
+                                Từ chối
+                              </Button>
+                            )}
                             <Button size="sm" variant="outline" icon={<History className="h-3.5 w-3.5" />} onClick={() => setHistoryFor(item)}>
                               Lịch sử
                             </Button>

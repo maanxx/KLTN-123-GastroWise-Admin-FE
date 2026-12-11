@@ -9,7 +9,7 @@ import { ReviewQueuePanel } from '@/modules/data-quality/ReviewQueuePanel';
 type TabKey = 'preview' | 'review';
 
 export default function DataQualityPage() {
-  const { isAdmin } = useAdminAuth();
+  const { can } = useAdminAuth();
   const [tab, setTab] = useState<TabKey>('preview');
 
   useEffect(() => {
@@ -24,11 +24,12 @@ export default function DataQualityPage() {
     window.history.replaceState(null, '', url.toString());
   };
 
-  if (!isAdmin) {
+  // The route guard already requires data_quality.preview; kept as a second check.
+  if (!can('data_quality.preview')) {
     return (
       <div className="flex flex-col items-center justify-center py-24 text-slate-500">
         <ShieldAlert className="h-10 w-10 text-rose-500 mb-3" />
-        Chỉ quản trị viên được truy cập trang này.
+        Bạn cần quyền data_quality.preview để truy cập trang này.
       </div>
     );
   }

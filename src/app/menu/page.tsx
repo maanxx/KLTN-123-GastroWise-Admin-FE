@@ -23,6 +23,8 @@ import { Badge } from '@/shared/components/ui/Badge';
 import { apiClient } from '@/shared/lib/axios';
 import { buildAdminRestaurantListParams } from '@/shared/lib/data-quality';
 import { extractApiErrorMessage } from '@/shared/lib/auth';
+import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
+import { ApiErrorNotice } from '@/shared/components/ui/ApiErrorNotice';
 import { normalizeMenuItemImage } from '@/shared/lib/menu-item-image';
 
 interface MenuItem {
@@ -88,7 +90,28 @@ const getMenuRestaurantName = (
   return matched?.tenQuan || 'Nhà hàng GastroWise';
 };
 
+// Without restaurants.read the picker only offers restaurants that already
+// have dishes in the listing (names come with the dishes).
+const restaurantsFromMenuItems = (items: MenuItem[]): RestaurantOption[] => {
+  const seen = new Map<string, RestaurantOption>();
+  for (const item of items) {
+    const id = getMenuRestaurantId(item);
+    if (id && !seen.has(id)) {
+      seen.set(id, { _id: id, tenQuan: getMenuRestaurantName(item, []) });
+    }
+  }
+  return [...seen.values()];
+};
+
 export default function MenuPage() {
+  const { isOwner, can } = useAdminAuth();
+  // Owners manage dishes of their own restaurants (owner-scoped endpoints);
+  // admins need the menu.* permission of each action (BE #54).
+  const canCreate = isOwner || can('menu.create');
+  const canUpdate = isOwner || can('menu.update');
+  const canDelete = isOwner || can('menu.delete');
+  const canListRestaurants = isOwner || can('restaurants.read');
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [restaurants, setRestaurants] = useState<RestaurantOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -121,17 +144,23 @@ export default function MenuPage() {
     tags: '',
   });
 
-  // Fetch Menu Items & Restaurants (via canonical /dishes and /restaurants with limit<=100)
+  // Admin listings (BE #54): every dish for menu.read, own dishes for owners.
+  // The restaurant picker needs restaurants.read (owners: own restaurants).
   const fetchData = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const [menuRes, restRes] = await Promise.all([
-        apiClient.get('/dishes', { params: { page: 1, limit: 100 } }),
-        apiClient.get('/restaurants', { params: buildAdminRestaurantListParams() }),
+        apiClient.get('/admin/menu-items', { params: { page: 1, limit: 100 } }),
+        canListRestaurants
+          ? apiClient.get('/admin/restaurants', { params: buildAdminRestaurantListParams() })
+          : Promise.resolve(null),
       ]);
 
       const items = Array.isArray(menuRes.data) ? menuRes.data : menuRes.data?.data || [];
-      const restData = restRes.data?.data || restRes.data || [];
+      const restData = restRes
+        ? restRes.data?.data || restRes.data || []
+        : restaurantsFromMenuItems(Array.isArray(items) ? items : []);
 
       setMenuItems(Array.isArray(items) ? items : []);
       setRestaurants(Array.isArray(restData) ? restData : []);
@@ -142,6 +171,7 @@ export default function MenuPage() {
       }
     } catch (error) {
       console.error('Lỗi khi tải danh sách menu:', error);
+      setLoadError(extractApiErrorMessage(error, 'Không thể tải thực đơn.'));
     } finally {
       setLoading(false);
     }
@@ -153,6 +183,7 @@ export default function MenuPage() {
 
   // Quick Toggle Availability (Còn món / Tạm hết)
   const handleToggleAvailability = async (item: MenuItem) => {
+    if (!canUpdate) return;
     const nextAvailable = item.isAvailable === false ? true : false;
     try {
       setActionLoadingId(item._id);
@@ -170,6 +201,7 @@ export default function MenuPage() {
 
   // Quick Toggle Featured (Món đặc trưng của quán)
   const handleToggleFeatured = async (item: MenuItem) => {
+    if (!canUpdate) return;
     const nextFeatured = !item.isFeatured;
     try {
       setActionLoadingId(item._id);
@@ -302,6 +334,7 @@ export default function MenuPage() {
 
   // Save AI Generated Menu Item
   const handleSaveAiItem = async () => {
+    if (!canCreate) return;
     if (!aiSelectedRestId || !scanResult) return;
     try {
       setIsSubmitting(true);
@@ -406,6 +439,7 @@ export default function MenuPage() {
 
   // Delete Menu Item
   const handleDeleteItem = async (id: string) => {
+    if (!canDelete) return;
     if (!confirm('Bạn có chắc chắn muốn xóa món ăn này khỏi thực đơn?')) return;
     try {
       await apiClient.delete(`/restaurants/menu/${id}`);
@@ -441,17 +475,21 @@ export default function MenuPage() {
           >
             Xuất CSV Thực Đơn
           </Button>
-          <Button 
-            onClick={() => setShowAiModal(true)}
-            variant="ghost" 
-            className="bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200" 
-            icon={<Sparkles className="w-4 h-4 text-indigo-500" />}
-          >
-            Tạo món bằng AI
-          </Button>
-          <Button onClick={handleOpenAddModal} icon={<Plus className="h-4 w-4" />}>
-            Thêm món thủ công
-          </Button>
+          {canCreate && (
+            <>
+              <Button
+                onClick={() => setShowAiModal(true)}
+                variant="ghost"
+                className="bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200"
+                icon={<Sparkles className="w-4 h-4 text-indigo-500" />}
+              >
+                Tạo món bằng AI
+              </Button>
+              <Button onClick={handleOpenAddModal} icon={<Plus className="h-4 w-4" />}>
+                Thêm món thủ công
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -516,6 +554,7 @@ export default function MenuPage() {
       </div>
 
       {/* Loading State */}
+      {loadError && !loading && <ApiErrorNotice message={loadError} onRetry={fetchData} />}
       {loading ? (
         <div className="flex flex-col items-center justify-center py-20 bg-white rounded-3xl border border-slate-200">
           <Loader2 className="w-8 h-8 text-primary-500 animate-spin mb-2" />
@@ -570,20 +609,24 @@ export default function MenuPage() {
 
                     {/* Action buttons on image hover */}
                     <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button 
-                        onClick={() => handleOpenEdit(item)}
-                        className="bg-white/90 p-1.5 rounded-lg shadow text-slate-600 hover:text-amber-600 hover:bg-white transition-colors"
-                        title="Chỉnh sửa món"
-                      >
-                        <Edit className="h-4 w-4" />
-                      </button>
-                      <button 
-                        onClick={() => handleDeleteItem(item._id)}
-                        className="bg-white/90 p-1.5 rounded-lg shadow text-slate-600 hover:text-rose-600 hover:bg-white transition-colors"
-                        title="Xóa món"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      {canUpdate && (
+                        <button
+                          onClick={() => handleOpenEdit(item)}
+                          className="bg-white/90 p-1.5 rounded-lg shadow text-slate-600 hover:text-amber-600 hover:bg-white transition-colors"
+                          title="Chỉnh sửa món"
+                        >
+                          <Edit className="h-4 w-4" />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          onClick={() => handleDeleteItem(item._id)}
+                          className="bg-white/90 p-1.5 rounded-lg shadow text-slate-600 hover:text-rose-600 hover:bg-white transition-colors"
+                          title="Xóa món"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
                   
@@ -617,7 +660,7 @@ export default function MenuPage() {
                   {/* Availability Toggle */}
                   <button
                     onClick={() => handleToggleAvailability(item)}
-                    disabled={isRowBusy}
+                    disabled={isRowBusy || !canUpdate}
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border transition-all ${
                       isItemAvailable
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
@@ -632,7 +675,7 @@ export default function MenuPage() {
                   {/* Chef's Special Toggle */}
                   <button
                     onClick={() => handleToggleFeatured(item)}
-                    disabled={isRowBusy}
+                    disabled={isRowBusy || !canUpdate}
                     className={`p-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition-all ${
                       isItemFeatured
                         ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'

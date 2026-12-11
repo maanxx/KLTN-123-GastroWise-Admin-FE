@@ -2,7 +2,7 @@ import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ADMIN_ACCESS_TOKEN_KEY,
-  ADMIN_ONLY_ROUTE_PREFIXES,
+  ADMIN_PERMISSIONS,
   ADMIN_USER_KEY,
   canAccessAdminRoute,
   canManageTargetUser,
@@ -14,7 +14,9 @@ import {
   isAdminRole,
   isAllowedPortalRole,
   isSuperAdminRole,
+  missingRoutePermissions,
   setAuthSession,
+  type AdminPermission,
 } from '../auth';
 
 interface MockStorageOptions {
@@ -73,74 +75,93 @@ describe('Portal Role & RBAC Helpers', () => {
     assert.equal(isAdminRole(undefined), false);
   });
 
-  it('enforces super_admin > admin user management hierarchy in UI helpers', () => {
-    assert.equal(canManageTargetUser('super_admin', 'super_admin'), true);
-    assert.equal(canManageTargetUser('super_admin', 'admin'), true);
-    assert.equal(canManageTargetUser('admin', 'super_admin'), false);
-    assert.equal(canManageTargetUser('admin', 'admin'), true);
-    assert.equal(canManageTargetUser('admin', 'owner'), true);
-    assert.equal(canManageTargetUser('admin', 'user'), true);
-    assert.equal(canManageTargetUser('owner', 'user'), false);
+  const superAdmin = { id: 'sa-1', role: 'super_admin', permissions: [] };
+  const otherSuperAdmin = { id: 'sa-2', role: 'super_admin' };
+  const adminFull = { id: 'ad-1', role: 'admin', permissions: ['users.manage', 'users.read'] };
+  const adminNone = { id: 'ad-2', role: 'admin', permissions: [] };
+  const owner = { id: 'ow-1', role: 'owner', permissions: ['users.manage'] };
+  const plainUser = { id: 'us-1', role: 'user' };
 
-    assert.deepEqual(getAssignableRoles('super_admin'), [
-      'user',
-      'owner',
-      'admin',
-      'super_admin',
-    ]);
-    assert.deepEqual(getAssignableRoles('admin'), ['user', 'owner', 'admin']);
-    assert.deepEqual(getAssignableRoles('owner'), []);
-    assert.deepEqual(getAssignableRoles('user'), []);
+  it('enforces super_admin > admin user management hierarchy in UI helpers', () => {
+    assert.equal(canManageTargetUser(superAdmin, otherSuperAdmin), true);
+    assert.equal(canManageTargetUser(superAdmin, adminNone), true);
+    assert.equal(canManageTargetUser(adminFull, otherSuperAdmin), false);
+    // Admins only manage user/owner accounts (BE #54 returns 403 otherwise).
+    assert.equal(canManageTargetUser(adminFull, adminNone), false);
+    assert.equal(canManageTargetUser(adminFull, owner), true);
+    assert.equal(canManageTargetUser(adminFull, plainUser), true);
+    // users.manage is required; owners never manage users even with a stored list.
+    assert.equal(canManageTargetUser(adminNone, plainUser), false);
+    assert.equal(canManageTargetUser(owner, plainUser), false);
+    // Nobody manages its own account from the Users page.
+    assert.equal(canManageTargetUser(superAdmin, { id: 'sa-1', role: 'super_admin' }), false);
+    assert.equal(canManageTargetUser(null, plainUser), false);
+
+    assert.deepEqual(getAssignableRoles(superAdmin), ['user', 'owner', 'admin', 'super_admin']);
+    assert.deepEqual(getAssignableRoles(adminFull), ['user', 'owner']);
+    assert.deepEqual(getAssignableRoles(adminNone), []);
+    assert.deepEqual(getAssignableRoles(owner), []);
+    assert.deepEqual(getAssignableRoles(plainUser), []);
   });
 
   it('denies all routes when role is not an allowed portal role', () => {
-    const blockedRoles = ['user', 'merchant', 'guest', '', null, undefined];
+    const blockedRoles = ['user', 'merchant', 'guest', 'ADMIN', '', null, undefined];
     const routes = ['/', '/restaurants', '/menu', '/reviews', '/ai-insights', '/users'];
 
     for (const role of blockedRoles) {
       for (const route of routes) {
         assert.equal(
-          canAccessAdminRoute(route, role),
+          canAccessAdminRoute(route, { role, permissions: [...ADMIN_PERMISSIONS] }),
           false,
           `Expected role=${String(role)} to be denied for ${route}`,
         );
       }
     }
+    assert.equal(canAccessAdminRoute('/', null), false);
+    assert.equal(canAccessAdminRoute('/', undefined), false);
   });
 
-  it('permits shared operational routes for both admin and owner', () => {
-    const sharedRoutes = ['/', '/restaurants', '/restaurants/123', '/menu', '/reviews', '/ai-insights'];
-
-    for (const route of sharedRoutes) {
-      assert.equal(canAccessAdminRoute(route, 'admin'), true);
-      assert.equal(canAccessAdminRoute(route, 'owner'), true);
+  it('opens pages without a permission rule to every Portal role', () => {
+    for (const route of ['/', '/ai-insights', '/settings']) {
+      assert.equal(canAccessAdminRoute(route, superAdmin), true);
+      assert.equal(canAccessAdminRoute(route, adminNone), true);
+      assert.equal(canAccessAdminRoute(route, owner), true);
     }
   });
 
-  it('restricts Admin-only route prefixes exclusively to admin role', () => {
-    assert.deepEqual([...ADMIN_ONLY_ROUTE_PREFIXES], ['/users', '/itineraries', '/contacts', '/data-quality']);
-
-    const adminOnlyPaths = [
-      '/users',
-      '/users/674a1f',
-      '/itineraries',
-      '/itineraries/all',
-      '/contacts',
-      '/contacts/pending',
-      '/data-quality',
-      '/data-quality/review',
+  it('gates permission pages: super_admin always, admin by permission, owner only on owner-scoped pages', () => {
+    const cases: Array<[string, AdminPermission, boolean]> = [
+      ['/restaurants', 'restaurants.read', true],
+      ['/restaurants/123', 'restaurants.read', true],
+      ['/menu', 'menu.read', true],
+      ['/reviews', 'reviews.read', false],
+      ['/data-quality', 'data_quality.preview', false],
+      ['/data-quality/review', 'data_quality.preview', false],
+      ['/itineraries', 'itineraries.read', false],
+      ['/bookings', 'itineraries.read', false],
+      ['/contacts', 'contacts.read', false],
+      ['/users', 'users.read', false],
+      ['/users/674a1f', 'users.read', false],
     ];
-
-    for (const pathname of adminOnlyPaths) {
-      assert.equal(canAccessAdminRoute(pathname, 'super_admin'), true);
-      assert.equal(canAccessAdminRoute(pathname, 'admin'), true);
-      assert.equal(canAccessAdminRoute(pathname, 'owner'), false);
+    for (const [route, permission, ownerAllowed] of cases) {
+      assert.equal(canAccessAdminRoute(route, superAdmin), true, `super_admin ${route}`);
+      assert.equal(canAccessAdminRoute(route, adminNone), false, `admin without ${permission} ${route}`);
+      assert.equal(
+        canAccessAdminRoute(route, { role: 'admin', permissions: [permission] }),
+        true,
+        `admin with ${permission} ${route}`,
+      );
+      assert.equal(canAccessAdminRoute(route, owner), ownerAllowed, `owner ${route}`);
+      assert.deepEqual(missingRoutePermissions(route, adminNone), [permission]);
+      assert.deepEqual(missingRoutePermissions(route, superAdmin), []);
     }
+  });
 
-    // Prefix boundary check: partial segment matches are not treated as child routes
-    assert.equal(canAccessAdminRoute('/users-info', 'owner'), true);
-    assert.equal(canAccessAdminRoute('/data-quality', 'user'), false);
-    assert.equal(canAccessAdminRoute('/data-quality', undefined), false);
+  it('matches route prefixes on segment boundaries and ignores query strings', () => {
+    assert.equal(canAccessAdminRoute('/users-info', adminNone), true);
+    assert.equal(canAccessAdminRoute('/users?tab=1', adminNone), false);
+    assert.equal(canAccessAdminRoute('/users/', adminNone), false);
+    assert.equal(canAccessAdminRoute('/data-quality', plainUser), false);
   });
 });
 

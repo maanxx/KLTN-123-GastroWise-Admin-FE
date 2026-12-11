@@ -1,3 +1,10 @@
+import {
+  canAccessRoute,
+  type AdminPermission,
+  type CanonicalUserRole,
+  type PermissionActor,
+} from './permissions';
+
 export const ADMIN_ACCESS_TOKEN_KEY = 'gastrowise_admin_access_token';
 export const ADMIN_USER_KEY = 'gastrowise_admin_user';
 
@@ -9,16 +16,23 @@ const LEGACY_STORAGE_KEYS = [
   'user',
 ] as const;
 
+export {
+  ADMIN_PERMISSIONS,
+  ROUTE_ACCESS_RULES,
+  canManagePermissions,
+  canManageTargetUser,
+  effectivePermissions,
+  getAssignableRoles,
+  hasAllPermissions,
+  hasAnyPermission,
+  hasPermission,
+  isOwnerOnlyRoute,
+  missingRoutePermissions,
+} from './permissions';
+export type { AdminPermission, CanonicalUserRole, PermissionActor };
+
 export const ALLOWED_PORTAL_ROLES = ['super_admin', 'admin', 'owner'] as const;
 export type PortalRole = (typeof ALLOWED_PORTAL_ROLES)[number];
-export type CanonicalUserRole = 'user' | 'owner' | 'admin' | 'super_admin';
-
-export const ADMIN_ONLY_ROUTE_PREFIXES = [
-  '/users',
-  '/itineraries',
-  '/contacts',
-  '/data-quality',
-] as const;
 
 export interface AdminPortalUser {
   id?: string;
@@ -31,6 +45,11 @@ export interface AdminPortalUser {
   role?: string;
   status?: string;
   picture?: string;
+  /**
+   * Stored admin permissions, as returned by `/auth/profile` (BE #54).
+   * Only in effect while `role === 'admin'`; see `effectivePermissions`.
+   */
+  permissions?: string[];
 }
 
 export const AUTH_UNAUTHORIZED_EVENT = 'gastrowise:auth-unauthorized';
@@ -45,49 +64,20 @@ export function isSuperAdminRole(role?: string | null): boolean {
   return role === 'super_admin';
 }
 
+/** Role check only. Use `hasPermission` to decide what an admin may do. */
 export function isAdminRole(role?: string | null): boolean {
   return role === 'admin' || role === 'super_admin';
 }
 
-export function canManageTargetUser(
-  actorRole?: string | null,
-  targetRole?: string | null,
-): boolean {
-  if (!isAdminRole(actorRole)) {
-    return false;
-  }
-  if (actorRole !== 'super_admin' && targetRole === 'super_admin') {
-    return false;
-  }
-  return true;
-}
-
-export function getAssignableRoles(
-  actorRole?: string | null,
-): readonly CanonicalUserRole[] {
-  if (actorRole === 'super_admin') {
-    return ['user', 'owner', 'admin', 'super_admin'];
-  }
-  if (actorRole === 'admin') {
-    return ['user', 'owner', 'admin'];
-  }
-  return [];
-}
-
+/**
+ * Whether the signed-in Portal user may open the page: role gate first, then
+ * the page's permission (see `ROUTE_ACCESS_RULES`).
+ */
 export function canAccessAdminRoute(
   pathname: string,
-  role?: string | null,
+  user: PermissionActor | null | undefined,
 ): boolean {
-  if (!isAllowedPortalRole(role)) {
-    return false;
-  }
-  const requiresAdmin = ADMIN_ONLY_ROUTE_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
-  if (requiresAdmin) {
-    return isAdminRole(role);
-  }
-  return true;
+  return canAccessRoute(pathname, user);
 }
 
 export function getStoredAccessToken(): string | null {
@@ -144,6 +134,16 @@ export function clearAuthStorage(): void {
   } catch {
     // Ignore storage removal errors
   }
+}
+
+export function getApiErrorStatus(error: unknown): number | undefined {
+  const status = (error as { response?: { status?: unknown } })?.response?.status;
+  return typeof status === 'number' ? status : undefined;
+}
+
+/** The backend refused the action (missing permission, ownership, hierarchy). */
+export function isForbiddenError(error: unknown): boolean {
+  return getApiErrorStatus(error) === 403;
 }
 
 export function extractApiErrorMessage(

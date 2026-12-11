@@ -26,6 +26,7 @@ import { apiClient } from '@/shared/lib/axios';
 import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
 import { extractApiErrorMessage } from '@/shared/lib/auth';
 import { Badge } from '@/shared/components/ui/Badge';
+import { ApiErrorNotice } from '@/shared/components/ui/ApiErrorNotice';
 import {
   buildAdminRestaurantListParams,
   buildEditableStatusPayload,
@@ -59,9 +60,19 @@ interface RestaurantItem {
 }
 
 export default function RestaurantsPage() {
-  const { isAdmin } = useAdminAuth();
+  const { isOwner, can } = useAdminAuth();
+  // Mirrors the backend rules (BE #54): owners act on their own restaurants
+  // through owner-scoped endpoints; admins need the matching permission.
+  // Changing status / isVerified / isFeatured also needs restaurants.approve.
+  const canCreate = isOwner || can('restaurants.create');
+  const canUpdate = isOwner || can('restaurants.update');
+  const canDelete = can('restaurants.delete');
+  const canApprove = can('restaurants.approve');
+  const canChangeStatus = isOwner || (can('restaurants.update') && canApprove);
+  const canSeeReviewHistory = can('data_quality.preview');
   const [restaurants, setRestaurants] = useState<RestaurantItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [badgeFilter, setBadgeFilter] = useState<string>('all');
@@ -95,14 +106,17 @@ export default function RestaurantsPage() {
 
   const fetchRestaurants = async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
-      const res = await apiClient.get('/restaurants', {
+      // Admin listing: every status for restaurants.read, own restaurants for owners.
+      const res = await apiClient.get('/admin/restaurants', {
         params: buildAdminRestaurantListParams(),
       });
       const data = res.data?.data || res.data || [];
       setRestaurants(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error('Lỗi kết nối API restaurants:', error);
+      setLoadError(extractApiErrorMessage(error, 'Không thể tải danh sách nhà hàng.'));
     } finally {
       setIsLoading(false);
     }
@@ -114,6 +128,7 @@ export default function RestaurantsPage() {
 
   // Quick Toggle Status (Open <-> Closed)
   const handleToggleStatus = async (item: RestaurantItem) => {
+    if (!canChangeStatus) return;
     const id = item._id || item.id || '';
     const nextStatus = item.status === 'closed' ? 'open' : 'closed';
     try {
@@ -133,7 +148,7 @@ export default function RestaurantsPage() {
 
   // Quick Toggle Verified Badge (Quán uy tín - Admin only)
   const handleToggleVerified = async (item: RestaurantItem) => {
-    if (!isAdmin) return;
+    if (!canApprove) return;
     const id = item._id || item.id || '';
     const nextVerified = !item.isVerified;
     try {
@@ -153,7 +168,7 @@ export default function RestaurantsPage() {
 
   // Quick Toggle AI Featured Badge (AI Đề xuất - Admin only)
   const handleToggleFeatured = async (item: RestaurantItem) => {
-    if (!isAdmin) return;
+    if (!canApprove) return;
     const id = item._id || item.id || '';
     const nextFeatured = !item.isFeatured;
     try {
@@ -208,7 +223,7 @@ export default function RestaurantsPage() {
   );
 
   const handleDelete = async (id: string) => {
-    if (!isAdmin) return;
+    if (!canDelete) return;
     if (!confirm('Bạn có chắc chắn muốn xóa nhà hàng này khỏi hệ thống?')) return;
     try {
       await apiClient.delete(`/restaurants/${id}`);
@@ -265,10 +280,12 @@ export default function RestaurantsPage() {
       giaCa: formData.giaCa,
       tags: formData.tags,
       moTa: formData.moTa,
-      ...buildEditableStatusPayload(editingRestaurant, formData.status),
+      // Without the right to change status, keep the stored value out of the
+      // payload (new restaurants then start as pending on the backend).
+      ...(canChangeStatus ? buildEditableStatusPayload(editingRestaurant, formData.status) : {}),
     };
 
-    if (isAdmin) {
+    if (canApprove) {
       payload.isVerified = formData.isVerified;
       payload.isFeatured = formData.isFeatured;
     }
@@ -336,9 +353,11 @@ export default function RestaurantsPage() {
             Quản lý thông tin nhà hàng, gán nhãn Quán uy tín, nhãn AI Đề xuất và bật/tắt trạng thái hoạt động tức thì.
           </p>
         </div>
-        <Button onClick={handleOpenAdd} icon={<Plus className="h-4 w-4" />}>
-          Thêm nhà hàng mới
-        </Button>
+        {canCreate && (
+          <Button onClick={handleOpenAdd} icon={<Plus className="h-4 w-4" />}>
+            Thêm nhà hàng mới
+          </Button>
+        )}
       </div>
 
       {/* Filters & DataTable Control */}
@@ -401,6 +420,7 @@ export default function RestaurantsPage() {
 
       {/* Data Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        {loadError && !isLoading && <ApiErrorNotice message={loadError} onRetry={fetchRestaurants} />}
         {isLoading ? (
           <div className="flex flex-col items-center justify-center py-20 text-slate-400">
             <Loader2 className="h-8 w-8 animate-spin text-primary-500 mb-2" />
@@ -511,20 +531,24 @@ export default function RestaurantsPage() {
                             ) : (
                             <button
                               onClick={() => handleToggleStatus(row)}
-                              disabled={isRowBusy}
+                              disabled={isRowBusy || !canChangeStatus}
                               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border transition-all ${
                                 isOpen 
                                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' 
                                   : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
                               }`}
-                              title="Bấm để bật/tắt trạng thái Mở/Đóng cửa"
+                              title={
+                                canChangeStatus
+                                  ? 'Bấm để bật/tắt trạng thái Mở/Đóng cửa'
+                                  : 'Cần quyền restaurants.update và restaurants.approve để đổi trạng thái'
+                              }
                             >
                               <span className={`w-2 h-2 rounded-full ${isOpen ? 'bg-emerald-500' : 'bg-rose-500'}`} />
                               {isOpen ? 'Mở cửa' : 'Tạm đóng'}
                             </button>
                             )}
 
-                            {isAdmin && (
+                            {canApprove && (
                               <>
                                 {/* Quick Toggle Verified (Admin only) */}
                                 <button
@@ -567,14 +591,16 @@ export default function RestaurantsPage() {
                             >
                               <Eye className="h-4 w-4" />
                             </button>
-                            <button
-                              onClick={() => handleOpenEdit(row)}
-                              className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
-                              title="Chỉnh sửa (CRUD Edit)"
-                            >
-                              <Edit className="h-4 w-4" />
-                            </button>
-                            {isAdmin && (
+                            {canUpdate && (
+                              <button
+                                onClick={() => handleOpenEdit(row)}
+                                className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+                                title="Chỉnh sửa (CRUD Edit)"
+                              >
+                                <Edit className="h-4 w-4" />
+                              </button>
+                            )}
+                            {canDelete && (
                               <button
                                 onClick={() => handleDelete(rowId)}
                                 className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
@@ -670,7 +696,7 @@ export default function RestaurantsPage() {
                 Quán đang chờ duyệt nên chưa hiển thị công khai
                 {selectedRestaurant.quarantineReason ? ` (lý do: ${selectedRestaurant.quarantineReason})` : ''}.
                 Nút &quot;Mở cửa lại&quot; không gỡ cờ duyệt.
-                {isAdmin ? (
+                {canSeeReviewHistory ? (
                   <>
                     {' '}Hãy duyệt hoặc từ chối tại{' '}
                     <Link href="/data-quality?tab=review" className="font-bold underline">
@@ -721,7 +747,7 @@ export default function RestaurantsPage() {
               <Button 
                 variant="outline" 
                 size="sm"
-                disabled={selectedRestaurant.status === 'pending'}
+                disabled={selectedRestaurant.status === 'pending' || !canChangeStatus}
                 onClick={() => handleToggleStatus(selectedRestaurant)}
                 className={selectedRestaurant.status === 'closed' ? 'text-emerald-700 border-emerald-300' : 'text-rose-700 border-rose-300'}
               >
@@ -729,7 +755,7 @@ export default function RestaurantsPage() {
               </Button>
 
               <div className="flex gap-2">
-                {isAdmin && (
+                {canSeeReviewHistory && (
                   <Button variant="outline" size="sm" onClick={() => setHistoryRestaurant(selectedRestaurant)}>
                     Lịch sử duyệt
                   </Button>
@@ -824,6 +850,12 @@ export default function RestaurantsPage() {
                     <span className="px-3 py-1.5 bg-amber-50 border border-amber-200 rounded-lg text-xs font-semibold text-amber-700">
                       Chờ duyệt (đổi qua luồng duyệt)
                     </span>
+                  ) : !canChangeStatus ? (
+                    <span className="px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs font-semibold text-slate-600">
+                      {editingRestaurant
+                        ? 'Giữ nguyên (cần quyền restaurants.approve)'
+                        : 'Chờ duyệt (cần người có quyền restaurants.approve)'}
+                    </span>
                   ) : (
                     <select
                       value={formData.status}
@@ -836,7 +868,7 @@ export default function RestaurantsPage() {
                   )}
                 </div>
 
-                {isAdmin && (
+                {canApprove && (
                   <>
                     <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
                       <span className="text-xs font-medium text-slate-700 flex items-center gap-1.5">

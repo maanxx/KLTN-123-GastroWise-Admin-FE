@@ -23,6 +23,7 @@ import {
 import { Button } from '@/shared/components/ui/Button';
 import { apiClient } from '@/shared/lib/axios';
 import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
+import { ApiErrorNotice } from '@/shared/components/ui/ApiErrorNotice';
 import { extractApiErrorMessage } from '@/shared/lib/auth';
 
 interface ReviewItem {
@@ -52,7 +53,10 @@ interface ReviewItem {
 }
 
 export default function ReviewsPage() {
-  const { isAdmin } = useAdminAuth();
+  const { can } = useAdminAuth();
+  const canModerate = can('reviews.moderate');
+  const canRunMaintenance = can('system.maintenance');
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -99,13 +103,16 @@ export default function ReviewsPage() {
         params.status = statusFilter;
       }
 
-      const res = await apiClient.get('/reviews/all', { params });
+      setLoadError(null);
+      // Admin listing (reviews.read); the public /reviews/all stays for Web/Mobile.
+      const res = await apiClient.get('/admin/reviews', { params });
       const data = res.data?.data || res.data || [];
       setReviews(Array.isArray(data) ? data : []);
       setTotalPages(res.data?.totalPages || 1);
       setTotalReviews(res.data?.total || data.length || 0);
     } catch (error) {
       console.error('Lỗi khi tải danh sách đánh giá:', error);
+      setLoadError(extractApiErrorMessage(error, 'Không thể tải danh sách đánh giá.'));
       setReviews([]);
     } finally {
       setLoading(false);
@@ -126,7 +133,7 @@ export default function ReviewsPage() {
 
   // Toggle Hide / Display (Moderation)
   const handleToggleStatus = async (review: ReviewItem) => {
-    if (!isAdmin) return;
+    if (!canModerate) return;
     const isCurrentlyHidden = review.status === 'hidden';
     const nextStatus = isCurrentlyHidden ? 'active' : 'hidden';
     
@@ -150,7 +157,7 @@ export default function ReviewsPage() {
 
   // Toggle Pin / Featured
   const handleToggleFeatured = async (review: ReviewItem) => {
-    if (!isAdmin) return;
+    if (!canModerate) return;
     const nextFeatured = !review.isFeatured;
     const nextPinnedAt = nextFeatured ? new Date().toISOString() : null;
 
@@ -183,7 +190,7 @@ export default function ReviewsPage() {
 
   // Delete / Hard Remove Action
   const handleDeleteReview = async (id: string) => {
-    if (!isAdmin) return;
+    if (!canModerate) return;
     if (!confirm('Bạn có chắc chắn muốn xóa vĩnh viễn bài đánh giá này khỏi cơ sở dữ liệu?')) return;
     try {
       setActionLoadingId(id);
@@ -204,7 +211,7 @@ export default function ReviewsPage() {
   const handleExportCSV = async () => {
     try {
       setIsExporting(true);
-      const res = await apiClient.get('/reviews/all', {
+      const res = await apiClient.get('/admin/reviews', {
         params: {
           page: 1,
           limit: 100,
@@ -303,7 +310,7 @@ export default function ReviewsPage() {
 
   // Run AI Sentiment Migration (Admin only)
   const handleMigrateSentiment = async () => {
-    if (!isAdmin) return;
+    if (!canRunMaintenance) return;
     try {
       setIsMigrating(true);
       const res = await apiClient.post('/reviews/migrate-sentiment');
@@ -368,7 +375,7 @@ export default function ReviewsPage() {
             {isExporting ? 'Đang xuất CSV...' : 'Xuất CSV Đánh Giá'}
           </Button>
 
-          {isAdmin && (
+          {canRunMaintenance && (
             <Button
               onClick={handleMigrateSentiment}
               disabled={isMigrating}
@@ -430,6 +437,7 @@ export default function ReviewsPage() {
 
       {/* Table Data */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        {loadError && !loading && <ApiErrorNotice message={loadError} onRetry={fetchReviews} />}
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20">
             <Loader2 className="w-8 h-8 text-primary-500 animate-spin mb-2" />
@@ -563,7 +571,7 @@ export default function ReviewsPage() {
 
                       <td className="px-6 py-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
-                          {isAdmin && (
+                          {canModerate && (
                             <>
                               {/* Pin Toggle Button (Admin only) */}
                               <button
@@ -605,7 +613,7 @@ export default function ReviewsPage() {
                           </button>
 
                           {/* Hard Delete (Admin only) */}
-                          {isAdmin && (
+                          {canModerate && (
                             <button
                               onClick={() => handleDeleteReview(row._id)}
                               disabled={isActionLoading}
@@ -704,7 +712,7 @@ export default function ReviewsPage() {
                   )}
                 </div>
 
-                {isAdmin && (
+                {canModerate && (
                   <div className="flex items-center gap-2">
                     <Button
                       variant="outline"
@@ -793,7 +801,7 @@ export default function ReviewsPage() {
 
               {/* Modal Actions */}
               <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-                {isAdmin ? (
+                {canModerate ? (
                   <Button
                     onClick={() => handleDeleteReview(selectedReview._id)}
                     variant="outline"
