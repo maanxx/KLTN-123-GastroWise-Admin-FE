@@ -1,17 +1,20 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Search, Filter, Edit, Trash2, Shield, Lock, Unlock, Users, Eye, X, Loader2, Heart, Download, UserCheck, UserX, ShieldCheck } from 'lucide-react';
+import { Search, Filter, Edit, Trash2, Shield, Lock, Unlock, Users, Eye, X, Loader2, Heart, Download, UserCheck, UserX, ShieldCheck, KeyRound } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { Badge } from '@/shared/components/ui/Badge';
 import { apiClient } from '@/shared/lib/axios';
 import {
   CanonicalUserRole,
+  canManagePermissions,
   canManageTargetUser,
   extractApiErrorMessage,
   getAssignableRoles,
 } from '@/shared/lib/auth';
+import { isSameAccount } from '@/shared/lib/permissions';
 import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
+import { PermissionManager, type PermissionTarget } from '@/modules/users/PermissionManager';
 
 interface UserItem {
   id?: string;
@@ -27,12 +30,17 @@ interface UserItem {
   phone?: string;
   preferences?: string[];
   savedRestaurants?: Array<{ _id?: string; tenQuan?: string } | string>;
+  permissions?: string[];
+}
+
+function displayNameOf(user: UserItem): string {
+  return `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.username || user.email;
 }
 
 export default function UsersPage() {
   const { currentUser } = useAdminAuth();
-  const callerRole = currentUser?.role;
-  const assignableRoles = getAssignableRoles(callerRole);
+  const assignableRoles = getAssignableRoles(currentUser);
+  const [permissionTarget, setPermissionTarget] = useState<PermissionTarget | null>(null);
 
   const [users, setUsers] = useState<UserItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -100,8 +108,8 @@ export default function UsersPage() {
 
   // Toggle Lock/Unlock Account
   const handleToggleStatus = async (user: UserItem) => {
-    if (!canManageTargetUser(callerRole, user.role)) {
-      alert('Chỉ Super Admin mới có quyền khóa/mở khóa tài khoản Super Admin.');
+    if (!canManageTargetUser(currentUser, user)) {
+      alert('Bạn không có quyền khóa/mở khóa tài khoản này.');
       return;
     }
     const targetStatus = user.status === 'banned' ? 'active' : 'banned';
@@ -125,7 +133,7 @@ export default function UsersPage() {
     e.preventDefault();
     if (!selectedUser) return;
     if (
-      !canManageTargetUser(callerRole, selectedUser.role) ||
+      !canManageTargetUser(currentUser, selectedUser) ||
       !assignableRoles.includes(newRole)
     ) {
       alert('Bạn không có quyền gán hoặc thay đổi vai trò này.');
@@ -135,8 +143,13 @@ export default function UsersPage() {
       setIsSubmitting(true);
       const id = selectedUser._id || selectedUser.id;
       await apiClient.patch(`/users/${id}`, { role: newRole });
+      // The backend clears stored permissions whenever the role changes.
       setUsers((prev) =>
-        prev.map((u) => ((u._id || u.id) === id ? { ...u, role: newRole } : u))
+        prev.map((u) =>
+          (u._id || u.id) === id
+            ? { ...u, role: newRole, permissions: newRole === u.role ? u.permissions : [] }
+            : u,
+        )
       );
       setShowEditRoleModal(false);
     } catch (error) {
@@ -149,8 +162,8 @@ export default function UsersPage() {
 
   // Delete User
   const handleDeleteUser = async (targetUser: UserItem) => {
-    if (!canManageTargetUser(callerRole, targetUser.role)) {
-      alert('Chỉ Super Admin mới có quyền xóa tài khoản Super Admin.');
+    if (!canManageTargetUser(currentUser, targetUser)) {
+      alert('Bạn không có quyền xóa tài khoản này.');
       return;
     }
     const id = targetUser._id || targetUser.id || '';
@@ -342,6 +355,11 @@ export default function UsersPage() {
                       </td>
                       <td className="px-6 py-4">
                         {getRoleBadge(row.role)}
+                        {row.role === 'admin' && Array.isArray(row.permissions) && (
+                          <div className="text-[11px] text-slate-500 mt-1" title={row.permissions.join(', ') || 'Chưa có quyền nào'}>
+                            {row.permissions.length > 0 ? `${row.permissions.length} quyền` : 'Chưa có quyền'}
+                          </div>
+                        )}
                       </td>
                       <td className="px-6 py-4">
                         {row.preferences && row.preferences.length > 0 ? (
@@ -373,7 +391,23 @@ export default function UsersPage() {
                           >
                             <Eye className="h-4 w-4" />
                           </button>
-                          {canManageTargetUser(callerRole, row.role) ? (
+                          {canManagePermissions(currentUser, row) && (
+                            <button
+                              onClick={() =>
+                                setPermissionTarget({
+                                  id: row._id || row.id || '',
+                                  name: displayNameOf(row),
+                                  email: row.email,
+                                })
+                              }
+                              className="p-1.5 text-slate-400 hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"
+                              title="Phân quyền quản trị"
+                              aria-label={`Phân quyền cho ${row.email}`}
+                            >
+                              <KeyRound className="h-4 w-4" />
+                            </button>
+                          )}
+                          {canManageTargetUser(currentUser, row) ? (
                             <>
                               <button
                                 onClick={() => { setSelectedUser(row); setNewRole(row.role); setShowEditRoleModal(true); }}
@@ -410,9 +444,13 @@ export default function UsersPage() {
                           ) : (
                             <span
                               className="px-2 py-1 text-[11px] font-medium text-purple-700 bg-purple-50 rounded-lg"
-                              title="Chỉ Super Admin mới có quyền quản lý tài khoản Super Admin"
+                              title={
+                                isSameAccount(currentUser, row)
+                                  ? 'Không tự đổi vai trò, trạng thái hoặc xoá tài khoản của chính mình'
+                                  : 'Bạn không có quyền quản lý tài khoản này'
+                              }
                             >
-                              Protected
+                              {isSameAccount(currentUser, row) ? 'Bạn' : 'Protected'}
                             </span>
                           )}
                         </div>
@@ -574,6 +612,7 @@ export default function UsersPage() {
                   </div>
                 </label>
 
+                {assignableRoles.includes('admin') && (
                 <label className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
                   <input
                     type="radio"
@@ -588,6 +627,7 @@ export default function UsersPage() {
                     <div className="text-xs text-slate-500">Quản lý người dùng và vận hành hệ thống (không gồm Super Admin)</div>
                   </div>
                 </label>
+                )}
 
                 {assignableRoles.includes('super_admin') && (
                   <label className="flex items-center gap-3 p-3 rounded-xl border border-purple-200 bg-purple-50/40 hover:bg-purple-50 cursor-pointer">
@@ -616,6 +656,20 @@ export default function UsersPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {permissionTarget && (
+        <PermissionManager
+          target={permissionTarget}
+          onClose={() => setPermissionTarget(null)}
+          onSaved={(permissions) =>
+            setUsers((prev) =>
+              prev.map((u) =>
+                (u._id || u.id) === permissionTarget.id ? { ...u, permissions } : u,
+              ),
+            )
+          }
+        />
       )}
     </div>
   );

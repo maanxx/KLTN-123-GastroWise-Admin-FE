@@ -9,6 +9,8 @@ import {
 import { Button } from '@/shared/components/ui/Button';
 import { apiClient } from '@/shared/lib/axios';
 import { extractApiErrorMessage } from '@/shared/lib/auth';
+import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
+import { ApiErrorNotice } from '@/shared/components/ui/ApiErrorNotice';
 
 interface ItineraryStop {
   stop_id?: string;
@@ -57,6 +59,16 @@ export default function ItinerariesPage() {
   const [selected, setSelected] = useState<ItineraryItem | null>(null);
   const [showDetail, setShowDetail] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
+  const { currentUser, can } = useAdminAuth();
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Planning (BE #54): the creator always manages its own itinerary; anyone
+  // else's needs itineraries.manage.
+  const canManageItem = (item: ItineraryItem) => {
+    if (can('itineraries.manage')) return true;
+    const ownerId = typeof item.user_id === 'string' ? item.user_id : item.user_id?._id;
+    const me = currentUser?.id || currentUser?._id;
+    return Boolean(ownerId && me && ownerId === me);
+  };
   const [isExporting, setIsExporting] = useState(false);
 
   const handleExportCSV = () => {
@@ -134,11 +146,13 @@ export default function ItinerariesPage() {
   const fetchItineraries = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const res = await apiClient.get('/itineraries/all');
       const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
       setItineraries(data);
     } catch (error) {
       console.warn('Lỗi tải itineraries:', error);
+      setLoadError(extractApiErrorMessage(error, 'Không thể tải danh sách lộ trình.'));
       setItineraries([]);
     } finally {
       setLoading(false);
@@ -271,6 +285,7 @@ export default function ItinerariesPage() {
 
       {/* Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        {loadError && !loading && <ApiErrorNotice message={loadError} onRetry={fetchItineraries} />}
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20">
             <Loader2 className="w-8 h-8 text-primary-500 animate-spin mb-2" />
@@ -370,7 +385,7 @@ export default function ItinerariesPage() {
                           >
                             <Eye className="h-4 w-4" />
                           </button>
-                          {(item.status === 'generated' || item.status === 'pending') && (
+                          {canManageItem(item) && (item.status === 'generated' || item.status === 'pending') && (
                             <button
                               onClick={() => handleUpdateStatus(item._id, 'confirmed')}
                               className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
@@ -379,13 +394,15 @@ export default function ItinerariesPage() {
                               <CheckCircle2 className="h-4 w-4" />
                             </button>
                           )}
-                          <button
-                            onClick={() => handleDelete(item._id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                            title="Xóa"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          {canManageItem(item) && (
+                            <button
+                              onClick={() => handleDelete(item._id)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                              title="Xóa"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -521,22 +538,24 @@ export default function ItinerariesPage() {
 
               <div className="pt-4 border-t border-slate-100 flex flex-wrap gap-2 justify-end">
                 <Button variant="outline" onClick={() => setShowDetail(false)}>Đóng</Button>
-                {(selected.status === 'generated' || selected.status === 'pending') && (
+                {canManageItem(selected) && (selected.status === 'generated' || selected.status === 'pending') && (
                   <Button disabled={isUpdating} className="bg-emerald-600 hover:bg-emerald-700 text-white"
                     onClick={() => handleUpdateStatus(selected._id, 'confirmed')}>
                     ✅ Xác nhận
                   </Button>
                 )}
-                {selected.status !== 'cancelled' && (
+                {canManageItem(selected) && selected.status !== 'cancelled' && (
                   <Button disabled={isUpdating} className="bg-rose-600 hover:bg-rose-700 text-white"
                     onClick={() => handleUpdateStatus(selected._id, 'cancelled')}>
                     Hủy lộ trình
                   </Button>
                 )}
-                <Button disabled={isUpdating} variant="outline" className="text-slate-600 border-slate-300"
-                  onClick={() => handleDelete(selected._id)}>
-                  Xóa
-                </Button>
+                {canManageItem(selected) && (
+                  <Button disabled={isUpdating} variant="outline" className="text-slate-600 border-slate-300"
+                    onClick={() => handleDelete(selected._id)}>
+                    Xóa
+                  </Button>
+                )}
               </div>
             </div>
           </div>

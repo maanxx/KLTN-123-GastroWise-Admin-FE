@@ -8,6 +8,8 @@ import {
 import { Button } from '@/shared/components/ui/Button';
 import { apiClient } from '@/shared/lib/axios';
 import { extractApiErrorMessage } from '@/shared/lib/auth';
+import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
+import { ApiErrorNotice } from '@/shared/components/ui/ApiErrorNotice';
 
 interface ContactItem {
   _id: string;
@@ -40,15 +42,20 @@ export default function ContactsPage() {
   const [selectedContact, setSelectedContact] = useState<ContactItem | null>(null);
   const [showDetail, setShowDetail] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
+  const { can } = useAdminAuth();
+  const canManage = can('contacts.manage');
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchContacts = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const res = await apiClient.get('/contacts');
       const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
       setContacts(data);
     } catch (error) {
       console.error('Lỗi khi tải contacts:', error);
+      setLoadError(extractApiErrorMessage(error, 'Không thể tải danh sách liên hệ.'));
       setContacts([]);
     } finally {
       setLoading(false);
@@ -60,6 +67,7 @@ export default function ContactsPage() {
   }, []);
 
   const handleUpdateStatus = async (id: string, newStatus: string) => {
+    if (!canManage) return;
     try {
       setIsUpdating(true);
       const res = await apiClient.patch(`/contacts/${id}`, { status: newStatus });
@@ -77,6 +85,7 @@ export default function ContactsPage() {
   };
 
   const handleDelete = async (id: string) => {
+    if (!canManage) return;
     if (!confirm('Xóa liên hệ này khỏi hệ thống?')) return;
     try {
       await apiClient.delete(`/contacts/${id}`);
@@ -182,6 +191,7 @@ export default function ContactsPage() {
 
       {/* Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        {loadError && !loading && <ApiErrorNotice message={loadError} onRetry={fetchContacts} />}
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20">
             <Loader2 className="w-8 h-8 text-primary-500 animate-spin mb-2" />
@@ -247,7 +257,7 @@ export default function ContactsPage() {
                           >
                             <Eye className="h-4 w-4" />
                           </button>
-                          {(!c.status || c.status === 'CHỜ XỬ LÝ') && (
+                          {canManage && (!c.status || c.status === 'CHỜ XỬ LÝ') && (
                             <button
                               onClick={() => handleUpdateStatus(c._id, 'ĐÃ GIẢI QUYẾT')}
                               className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
@@ -256,13 +266,15 @@ export default function ContactsPage() {
                               <CheckCircle2 className="h-4 w-4" />
                             </button>
                           )}
-                          <button
-                            onClick={() => handleDelete(c._id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                            title="Xóa liên hệ"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          {canManage && (
+                            <button
+                              onClick={() => handleDelete(c._id)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                              title="Xóa liên hệ"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -364,7 +376,7 @@ export default function ContactsPage() {
 
               <div className="pt-4 border-t border-slate-100 flex flex-wrap gap-2 justify-end">
                 <Button variant="outline" onClick={() => setShowDetail(false)}>Đóng</Button>
-                {(!selectedContact.status || selectedContact.status === 'CHỜ XỬ LÝ') && (
+                {canManage && (!selectedContact.status || selectedContact.status === 'CHỜ XỬ LÝ') && (
                   <Button
                     disabled={isUpdating}
                     className="bg-blue-600 hover:bg-blue-700 text-white"
@@ -373,21 +385,25 @@ export default function ContactsPage() {
                     🔄 Đang xử lý
                   </Button>
                 )}
-                <Button
-                  disabled={isUpdating}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                  onClick={() => handleUpdateStatus(selectedContact._id, 'ĐÃ GIẢI QUYẾT')}
-                >
-                  ✅ Đã giải quyết
-                </Button>
-                <Button
-                  disabled={isUpdating}
-                  variant="outline"
-                  className="text-rose-600 border-rose-200 hover:bg-rose-50"
-                  onClick={() => handleDelete(selectedContact._id)}
-                >
-                  Xóa
-                </Button>
+                {canManage && (
+                  <>
+                    <Button
+                      disabled={isUpdating}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                      onClick={() => handleUpdateStatus(selectedContact._id, 'ĐÃ GIẢI QUYẾT')}
+                    >
+                      ✅ Đã giải quyết
+                    </Button>
+                    <Button
+                      disabled={isUpdating}
+                      variant="outline"
+                      className="text-rose-600 border-rose-200 hover:bg-rose-50"
+                      onClick={() => handleDelete(selectedContact._id)}
+                    >
+                      Xóa
+                    </Button>
+                  </>
+                )}
               </div>
             </div>
           </div>

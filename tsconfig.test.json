@@ -8,13 +8,21 @@
     "moduleResolution": "node",
     "declaration": false,
     "incremental": false,
-    "sourceMap": false
+    "sourceMap": false,
+    "jsx": "react-jsx"
   },
   "include": [
     "src/shared/lib/auth.ts",
     "src/shared/lib/axios.ts",
     "src/shared/lib/data-quality.ts",
     "src/shared/lib/menu-item-image.ts",
-    "src/shared/lib/__tests__/**/*.ts"
+    "src/shared/lib/permissions.ts",
+    "src/shared/lib/dashboard-access.ts",
+    "src/shared/lib/insights.ts",
+    "src/modules/owner-reviews/owner-reviews.ts",
+    "src/modules/users/permission-editor.ts",
+    "src/modules/users/PermissionManagerDialog.tsx",
+    "src/shared/lib/__tests__/**/*.ts",
+    "src/shared/lib/__tests__/**/*.tsx"
   ]
 }

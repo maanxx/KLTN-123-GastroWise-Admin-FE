@@ -1,66 +1,61 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Sparkles, TrendingUp, AlertTriangle, MessageSquareHeart, Zap, Download, Printer, CheckCircle2, BarChart2, ArrowUpRight } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Sparkles, MessageSquareHeart, Zap, Download, Printer, BarChart2, Heart, Star, EyeOff, Pin, RefreshCw } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { apiClient } from '@/shared/lib/axios';
-import { buildAdminRestaurantCountParams } from '@/shared/lib/data-quality';
+import { useAdminAuth } from '@/shared/components/layout/AdminLayout';
+import { ADMIN_RESTAURANT_COUNT_PARAMS, getDashboardAccess } from '@/shared/lib/dashboard-access';
+import {
+  LOADING,
+  TOP_FAVORITES_LIMIT,
+  buildInsightsCsvRows,
+  forbidden,
+  metricError,
+  parseListTotal,
+  parseReviewStats,
+  parseTopFavorites,
+  toCsv,
+  type InsightsReport,
+} from '@/shared/lib/insights';
+import { MetricNotice, MetricValue } from '@/shared/components/ui/MetricState';
+
+const INITIAL: InsightsReport = { restaurants: LOADING, reviewStats: LOADING, topFavorites: LOADING };
 
 export default function AiInsightsPage() {
-  const [stats, setStats] = useState({
-    totalRestaurants: 178,
-    totalReviews: 1450,
-    positiveRate: 88,
-    trendingFood: 'Lẩu Thái Tomyum & Hải Sản Nướng',
-    revenueGrowth: '+24.5%',
-  });
+  const { currentUser } = useAdminAuth();
+  const access = getDashboardAccess(currentUser);
+  const [report, setReport] = useState<InsightsReport>(INITIAL);
+  const isLoading = Object.values(report).some((m) => m.state === 'loading');
 
-  // Fetch metrics from backend
-  const fetchMetrics = async () => {
-    try {
-      const [restRes, revStatsRes, topFavRes] = await Promise.all([
-        apiClient.get('/restaurants', { params: buildAdminRestaurantCountParams() }).catch(() => ({ data: { total: 0 } })),
-        apiClient.get('/reviews/stats').catch(() => ({ data: { totalReviews: 0, positivePercent: 0 } })),
-        apiClient.get('/favorites/top?limit=1').catch(() => ({ data: [] }))
-      ]);
-
-      const restTotal = restRes.data?.meta?.total ?? restRes.data?.total ?? 0;
-      const totalRev = revStatsRes.data?.totalReviews ?? 0;
-      const posRate = revStatsRes.data?.positivePercent ?? 0;
-      const trending = (Array.isArray(topFavRes.data) && topFavRes.data[0]?.tenQuan) 
-        ? `${topFavRes.data[0].tenQuan} (Trending)` 
-        : 'Chưa có dữ liệu xu hướng';
-
-      setStats({
-        totalRestaurants: restTotal,
-        totalReviews: totalRev,
-        positiveRate: posRate,
-        trendingFood: trending,
-        revenueGrowth: '+28.4%',
-      });
-    } catch (error) {
-      console.error('Lỗi tải dữ liệu AI Insights:', error);
-    }
-  };
+  const fetchMetrics = useCallback(async () => {
+    setReport(INITIAL);
+    const [restRes, statsRes, favRes] = await Promise.allSettled([
+      // The restaurant count needs restaurants.read on top of analytics.read.
+      access.restaurants
+        ? apiClient.get('/admin/restaurants', { params: ADMIN_RESTAURANT_COUNT_PARAMS })
+        : Promise.resolve(null),
+      apiClient.get('/reviews/stats'),
+      apiClient.get('/favorites/top', { params: { limit: TOP_FAVORITES_LIMIT } }),
+    ]);
+    setReport({
+      restaurants: !access.restaurants
+        ? forbidden('restaurants.read')
+        : restRes.status === 'rejected'
+          ? metricError(restRes.reason)
+          : parseListTotal(restRes.value?.data),
+      reviewStats: statsRes.status === 'rejected' ? metricError(statsRes.reason) : parseReviewStats(statsRes.value.data),
+      topFavorites: favRes.status === 'rejected' ? metricError(favRes.reason) : parseTopFavorites(favRes.value.data),
+    });
+  }, [access.restaurants]);
 
   useEffect(() => {
-    fetchMetrics();
-  }, []);
+    if (access.analytics) fetchMetrics();
+  }, [access.analytics, fetchMetrics]);
 
-  // Export CSV Functionality
   const handleExportCSV = () => {
-    const csvContent = [
-      ['BÁO CÁO AI BUSINESS INSIGHTS - GASTROWISE ADMIN'],
-      ['Ngày xuất báo cáo', new Date().toLocaleString('vi-VN')],
-      [''],
-      ['Chỉ số', 'Giá trị', 'Đánh giá AI'],
-      ['Tổng số Nhà hàng trên nền tảng', stats.totalRestaurants, 'Đang tăng trưởng ổn định'],
-      ['Tổng số Phản hồi & Reviews', stats.totalReviews, 'Tỷ lệ hài lòng 89%'],
-      ['Xu hướng Ẩm thực Hot', stats.trendingFood, 'Đề xuất đẩy Banner Trang chủ'],
-      ['Tăng trưởng GMV Đặt bàn', stats.revenueGrowth, 'Vượt chỉ tiêu 15%'],
-    ].map((row) => row.join(',')).join('\n');
-
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const csvContent = toCsv(buildInsightsCsvRows(report, new Date()));
+    const blob = new Blob(['﻿' + csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -68,191 +63,244 @@ export default function AiInsightsPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
-  // Export PDF / Print Functionality
-  const handlePrintPDF = () => {
-    window.print();
-  };
+  const { restaurants, reviewStats, topFavorites } = report;
+  const stats = reviewStats.state === 'ok' ? reviewStats.value : null;
+  const topOne = topFavorites.state === 'ok' ? topFavorites.value[0] : null;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12 print:p-0">
       {/* Header */}
       <div className="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 rounded-3xl p-8 text-white shadow-xl relative overflow-hidden print:bg-slate-900 print:text-black">
         <div className="absolute top-0 right-0 p-8 opacity-20 pointer-events-none">
-          <Sparkles className="w-64 h-64 animate-pulse" />
+          <Sparkles className="w-64 h-64" />
         </div>
-        
+
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="max-w-2xl">
             <div className="inline-flex items-center gap-2 bg-white/20 backdrop-blur-md px-3.5 py-1.5 rounded-full text-xs font-bold mb-4 border border-white/20">
-              <Zap className="w-4 h-4 text-yellow-300 fill-yellow-300" /> GastroWise Intelligence Engine v2.5
+              <Zap className="w-4 h-4 text-yellow-300 fill-yellow-300" /> Số liệu tổng hợp từ API
             </div>
             <h1 className="font-heading text-3xl md:text-4xl font-extrabold mb-2">
               AI Business Insights & Report Center
             </h1>
             <p className="text-indigo-100 text-sm md:text-base leading-relaxed">
-              Phân tích xu hướng tiêu dùng ẩm thực, phát hiện bất thường dịch vụ và gợi ý chiến lược tăng trưởng doanh thu tự động cho hệ thống GastroWise.
+              Tổng hợp đánh giá đã được AI phân tích cảm xúc và mức độ yêu thích của khách hàng trên hệ thống GastroWise.
             </p>
           </div>
 
-          <div className="flex flex-wrap md:flex-col gap-3 shrink-0 print:hidden">
-            <Button 
-              onClick={handleExportCSV}
-              className="bg-white text-indigo-700 hover:bg-indigo-50 font-bold shadow-md"
-              icon={<Download className="w-4 h-4 text-indigo-600" />}
-            >
-              Xuất Báo Cáo CSV
-            </Button>
-            <Button 
-              onClick={handlePrintPDF}
-              variant="ghost"
-              className="bg-white/20 text-white hover:bg-white/30 border border-white/30 font-semibold"
-              icon={<Printer className="w-4 h-4" />}
-            >
-              In / Báo Cáo PDF
-            </Button>
-          </div>
+          {access.analytics && (
+            <div className="flex flex-wrap md:flex-col gap-3 shrink-0 print:hidden">
+              <Button
+                onClick={handleExportCSV}
+                disabled={isLoading}
+                data-testid="ai-insights-export-csv"
+                className="bg-white text-indigo-700 hover:bg-indigo-50 font-bold shadow-md"
+                icon={<Download className="w-4 h-4 text-indigo-600" />}
+              >
+                Xuất Báo Cáo CSV
+              </Button>
+              <Button
+                onClick={() => window.print()}
+                disabled={isLoading}
+                variant="ghost"
+                className="bg-white/20 text-white hover:bg-white/30 border border-white/30 font-semibold"
+                icon={<Printer className="w-4 h-4" />}
+              >
+                In / Báo Cáo PDF
+              </Button>
+              <Button
+                onClick={fetchMetrics}
+                disabled={isLoading}
+                variant="ghost"
+                className="bg-white/10 text-white hover:bg-white/20 border border-white/20 font-semibold"
+                icon={<RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />}
+              >
+                Tải lại
+              </Button>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Metrics Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
-          <div className="p-3.5 bg-indigo-50 text-indigo-600 rounded-2xl">
-            <BarChart2 className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="text-xs text-slate-500 font-semibold">Nhà hàng hệ thống</div>
-            <div className="text-2xl font-extrabold text-slate-900 font-heading mt-0.5">{stats.totalRestaurants}+</div>
-            <div className="text-[11px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-              <ArrowUpRight className="w-3 h-3" /> +12 quán mới tháng này
-            </div>
-          </div>
+      {!access.analytics && (
+        <div
+          data-testid="ai-insights-no-access"
+          className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
+        >
+          Bạn cần quyền analytics.read để xem số liệu AI Insights. Liên hệ Super Admin để được cấp quyền.
         </div>
+      )}
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
-          <div className="p-3.5 bg-purple-50 text-purple-600 rounded-2xl">
-            <MessageSquareHeart className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="text-xs text-slate-500 font-semibold">Đánh giá được phân tích</div>
-            <div className="text-2xl font-extrabold text-slate-900 font-heading mt-0.5">{stats.totalReviews}</div>
-            <div className="text-[11px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-              <CheckCircle2 className="w-3 h-3" /> {stats.positiveRate}% Tích cực
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
-          <div className="p-3.5 bg-emerald-50 text-emerald-600 rounded-2xl">
-            <TrendingUp className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="text-xs text-slate-500 font-semibold">Tăng trưởng GMV</div>
-            <div className="text-2xl font-extrabold text-emerald-600 font-heading mt-0.5">{stats.revenueGrowth}</div>
-            <div className="text-[11px] text-slate-500 font-medium mt-0.5">So với tháng trước</div>
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
-          <div className="p-3.5 bg-amber-50 text-amber-600 rounded-2xl">
-            <Sparkles className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="text-xs text-slate-500 font-semibold">Món ăn Viral Hot</div>
-            <div className="text-sm font-bold text-slate-900 line-clamp-1 mt-1">{stats.trendingFood}</div>
-            <div className="text-[11px] text-amber-600 font-bold mt-0.5">🔥 Đang là xu hướng</div>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Sentiment Analysis Card */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-3">
-              <div className="bg-rose-100 p-2.5 rounded-xl">
-                <MessageSquareHeart className="w-6 h-6 text-rose-600" />
+      {access.analytics && (
+        <>
+          {/* Metrics Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4" data-testid="ai-insights-restaurants">
+              <div className="p-3.5 bg-indigo-50 text-indigo-600 rounded-2xl">
+                <BarChart2 className="w-6 h-6" />
               </div>
-              <h2 className="font-heading text-xl font-bold text-slate-900">Cảnh báo Phân tích Phản hồi (Reviews)</h2>
-            </div>
-            <span className="text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1 rounded-lg">Real-time</span>
-          </div>
-          
-          <div className="space-y-4">
-            <div className="p-4 rounded-xl border border-rose-200 bg-rose-50/70 flex gap-4">
-              <AlertTriangle className="w-6 h-6 text-rose-500 shrink-0 mt-0.5" />
               <div>
-                <h4 className="font-bold text-rose-900">Cảnh báo: Tốc độ phục vụ (Khung giờ Cao điểm)</h4>
-                <p className="text-sm text-rose-700 mt-1 leading-relaxed">
-                  AI phát hiện có <strong>12 đánh giá tiêu cực</strong> liên quan đến việc &ldquo;chờ món quá 25 phút&rdquo; tại khu vực Quận 1 vào các tối Thứ 7.
-                </p>
-                <div className="mt-2 text-xs font-bold text-rose-800 bg-rose-100 inline-block px-2.5 py-1 rounded-md">
-                  💡 Gợi ý AI: Điều phối thêm 2 nhân viên ca tối & tự động hỗ trợ Voucher 10% tạ lỗi.
+                <div className="text-xs text-slate-500 font-semibold">Nhà hàng hệ thống</div>
+                <div className="text-2xl font-extrabold text-slate-900 font-heading mt-0.5">
+                  <MetricValue metric={restaurants} render={(v) => v.toLocaleString('vi-VN')} />
                 </div>
+                {restaurants.state === 'ok' ? (
+                  <div className="text-[11px] text-slate-500 font-medium mt-0.5">Tất cả trạng thái</div>
+                ) : (
+                  <MetricNotice metric={restaurants} className="mt-0.5" />
+                )}
               </div>
             </div>
 
-            <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 flex gap-4">
-              <Sparkles className="w-6 h-6 text-emerald-500 shrink-0 mt-0.5" />
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4" data-testid="ai-insights-reviews">
+              <div className="p-3.5 bg-purple-50 text-purple-600 rounded-2xl">
+                <MessageSquareHeart className="w-6 h-6" />
+              </div>
               <div>
-                <h4 className="font-bold text-emerald-900">Điểm sáng: Món mới bứt phá doanh số</h4>
-                <p className="text-sm text-emerald-700 mt-1 leading-relaxed">
-                  Món <strong>&ldquo;Sườn nướng tảng BBQ&rdquo;</strong> và <strong>&ldquo;Lẩu Thái Tomyum&rdquo;</strong> nhận được 95% phản hồi Tích cực.
-                </p>
-                <div className="mt-2 text-xs font-bold text-emerald-800 bg-emerald-100 inline-block px-2.5 py-1 rounded-md">
-                  🚀 Gợi ý AI: Đưa món lên vị trí Banner số 1 tại Slider Trang chủ User FE.
+                <div className="text-xs text-slate-500 font-semibold">Đánh giá được phân tích</div>
+                <div className="text-2xl font-extrabold text-slate-900 font-heading mt-0.5">
+                  <MetricValue metric={reviewStats} render={(s) => s.totalReviews.toLocaleString('vi-VN')} />
                 </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Revenue Optimization Card */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-3">
-              <div className="bg-primary-100 p-2.5 rounded-xl">
-                <TrendingUp className="w-6 h-6 text-primary-600" />
-              </div>
-              <h2 className="font-heading text-xl font-bold text-slate-900">Đề xuất Tối ưu Doanh thu (Smart Promo)</h2>
-            </div>
-          </div>
-
-          <div className="space-y-4">
-            <div className="p-5 rounded-2xl border border-indigo-200 bg-indigo-50/50 flex gap-4 relative overflow-hidden group hover:bg-indigo-50 transition-colors">
-              <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-indigo-600"></div>
-              <div className="flex-1">
-                <div className="flex justify-between items-start">
-                  <h4 className="font-bold text-indigo-950 text-base">Khuyến mãi Giờ thấp điểm (Happy Hours)</h4>
-                  <span className="bg-indigo-100 text-indigo-700 text-xs font-extrabold px-2.5 py-1 rounded-full">
-                    Dự báo +18% GMV
-                  </span>
-                </div>
-                <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                  Dữ liệu đặt bàn cho thấy khung giờ <strong>14:00 - 16:00</strong> thường trống 75% số bàn. Hệ thống gợi ý chạy chương trình <strong>&ldquo;Flash Sale 15% cho đặt bàn sớm&rdquo;</strong> nhắm tới nhân viên văn phòng.
-                </p>
-                <div className="mt-4 flex items-center gap-3">
-                  <button className="bg-indigo-600 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-md hover:bg-indigo-700 transition-colors">
-                    Kích hoạt chương trình ngay
-                  </button>
-                </div>
+                {stats ? (
+                  <div className="text-[11px] text-emerald-600 font-bold mt-0.5">{stats.positivePercent}% tích cực</div>
+                ) : (
+                  <MetricNotice metric={reviewStats} className="mt-0.5" />
+                )}
               </div>
             </div>
 
-            <div className="p-4 rounded-xl border border-slate-200 flex items-center justify-between bg-slate-50/50">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4" data-testid="ai-insights-rating">
+              <div className="p-3.5 bg-amber-50 text-amber-600 rounded-2xl">
+                <Star className="w-6 h-6" />
+              </div>
               <div>
-                <h4 className="font-bold text-slate-800 text-sm">Gợi ý AI Weather Recommender</h4>
-                <p className="text-xs text-slate-500 mt-0.5">Thời tiết TP.HCM sắp vào mùa mưa: Tăng hiển thị các quán Lẩu & Nướng nóng hổi lên 40%.</p>
+                <div className="text-xs text-slate-500 font-semibold">Điểm đánh giá trung bình</div>
+                <div className="text-2xl font-extrabold text-slate-900 font-heading mt-0.5">
+                  <MetricValue
+                    metric={reviewStats}
+                    render={(s) => (s.avgRating === null ? <span className="text-sm text-slate-400">—</span> : s.avgRating.toFixed(1))}
+                  />
+                </div>
+                {stats ? (
+                  <div className="text-[11px] text-slate-500 font-medium mt-0.5">
+                    {stats.avgRating === null ? 'Chưa có điểm' : `Trên ${stats.totalReviews} đánh giá`}
+                  </div>
+                ) : (
+                  <MetricNotice metric={reviewStats} className="mt-0.5" />
+                )}
               </div>
-              <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-md shrink-0">
-                Đã tự động bật
-              </span>
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4" data-testid="ai-insights-top-favorite">
+              <div className="p-3.5 bg-rose-50 text-rose-600 rounded-2xl">
+                <Heart className="w-6 h-6" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs text-slate-500 font-semibold">Quán được lưu nhiều nhất</div>
+                {topOne ? (
+                  <>
+                    <div className="text-sm font-bold text-slate-900 line-clamp-1 mt-1">{topOne.name}</div>
+                    <div className="text-[11px] text-rose-600 font-bold mt-0.5">{topOne.saves} lượt lưu</div>
+                  </>
+                ) : (
+                  <>
+                    <div className="mt-1">
+                      <MetricValue metric={topFavorites} render={() => null} />
+                    </div>
+                    <MetricNotice metric={topFavorites} className="mt-0.5" />
+                  </>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Sentiment breakdown */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm" data-testid="ai-insights-sentiment">
+              <div className="flex items-center gap-3 mb-6">
+                <div className="bg-rose-100 p-2.5 rounded-xl">
+                  <MessageSquareHeart className="w-6 h-6 text-rose-600" />
+                </div>
+                <div>
+                  <h2 className="font-heading text-xl font-bold text-slate-900">Phân bố cảm xúc đánh giá</h2>
+                  <p className="text-xs text-slate-500">Nhãn AI sentiment trên toàn bộ đánh giá</p>
+                </div>
+              </div>
+
+              {stats ? (
+                <div className="space-y-4">
+                  {[
+                    { label: 'Tích cực', count: stats.positiveCount, pct: stats.positivePercent, bar: 'bg-emerald-500' },
+                    { label: 'Trung tính', count: stats.neutralCount, pct: stats.neutralPercent, bar: 'bg-amber-500' },
+                    { label: 'Tiêu cực', count: stats.negativeCount, pct: stats.negativePercent, bar: 'bg-rose-500' },
+                  ].map((row) => (
+                    <div key={row.label}>
+                      <div className="flex justify-between text-sm font-semibold text-slate-700">
+                        <span>{row.label}</span>
+                        <span>
+                          {row.count} đánh giá · {row.pct}%
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                        <div className={`h-full ${row.bar}`} style={{ width: `${Math.min(100, Math.max(0, row.pct))}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                  <div className="grid grid-cols-2 gap-3 pt-2">
+                    <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center gap-2 text-sm text-slate-700">
+                      <Pin className="w-4 h-4 text-indigo-500" /> {stats.featuredCount} đánh giá nổi bật
+                    </div>
+                    <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center gap-2 text-sm text-slate-700">
+                      <EyeOff className="w-4 h-4 text-slate-500" /> {stats.hiddenCount} đánh giá bị ẩn
+                    </div>
+                  </div>
+                </div>
+              ) : reviewStats.state === 'loading' ? (
+                <div className="h-40 bg-slate-50 animate-pulse rounded-xl" />
+              ) : (
+                <div className="h-40 flex items-center justify-center">
+                  <MetricNotice metric={reviewStats} className="text-sm" />
+                </div>
+              )}
+            </div>
+
+            {/* Top favorites list */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm" data-testid="ai-insights-favorites">
+              <div className="flex items-center gap-3 mb-6">
+                <div className="bg-primary-100 p-2.5 rounded-xl">
+                  <Heart className="w-6 h-6 text-primary-600" />
+                </div>
+                <div>
+                  <h2 className="font-heading text-xl font-bold text-slate-900">Quán được khách lưu nhiều nhất</h2>
+                  <p className="text-xs text-slate-500">Theo số lượt lưu quán trên Web & Mobile</p>
+                </div>
+              </div>
+
+              {topFavorites.state === 'ok' ? (
+                <ol className="space-y-2">
+                  {topFavorites.value.map((item, i) => (
+                    <li key={item.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/60">
+                      <span className="text-sm font-semibold text-slate-800 truncate">
+                        {i + 1}. {item.name}
+                      </span>
+                      <span className="text-xs font-bold text-rose-600 shrink-0">{item.saves} lượt lưu</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : topFavorites.state === 'loading' ? (
+                <div className="h-40 bg-slate-50 animate-pulse rounded-xl" />
+              ) : (
+                <div className="h-40 flex items-center justify-center">
+                  <MetricNotice metric={topFavorites} className="text-sm" />
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
