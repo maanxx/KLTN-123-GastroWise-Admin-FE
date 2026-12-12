@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, History, Loader2, RefreshCw, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { Badge } from '@/shared/components/ui/Badge';
@@ -19,6 +19,26 @@ import {
   validateReviewInput,
 } from '@/shared/lib/data-quality';
 import { ReviewHistoryModal, formatReviewDateTime } from './ReviewHistoryModal';
+import {
+  BulkApprovalResult,
+  BulkItemRef,
+  canBulkApprove,
+  executeBulkApproval,
+  getPageSelectionState,
+  isBulkApprovable,
+  pruneSelection,
+  toBulkItemRefs,
+  togglePageSelection,
+  toggleSelection,
+} from './bulk-approval';
+import {
+  BulkApproveDialog,
+  BulkProgress,
+  BulkResultNotice,
+  BulkSelectionBar,
+  RowCheckbox,
+  SelectAllCheckbox,
+} from './BulkApprovalControls';
 
 function describeOrigin(item: ReviewQueueItem): string {
   if (item.externalSource) {
@@ -45,9 +65,18 @@ export function ReviewQueuePanel() {
 
   const [historyFor, setHistoryFor] = useState<ReviewQueueItem | null>(null);
 
+  const canBulk = canBulkApprove(can);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [bulkTargets, setBulkTargets] = useState<BulkItemRef[] | null>(null);
+  const [bulkProgress, setBulkProgress] = useState<BulkProgress | null>(null);
+  const [bulkResult, setBulkResult] = useState<BulkApprovalResult | null>(null);
+  const isBulkRunning = bulkProgress !== null;
+
   const fetchQueue = useCallback(async (targetPage: number) => {
     setIsLoading(true);
     setLoadError(null);
+    // Any reload (page change, refresh, after a decision) starts a fresh selection.
+    setSelected(new Set());
     try {
       const res = await apiClient.get('/restaurants/admin/review-queue', {
         params: { page: targetPage, limit: REVIEW_QUEUE_PAGE_SIZE },
@@ -105,8 +134,40 @@ export function ReviewQueuePanel() {
     }
   };
 
-  const items = queue?.data ?? [];
+  const items = useMemo(() => queue?.data ?? [], [queue]);
   const totalPages = Math.max(1, queue?.totalPages ?? 1);
+  // Only ids still listed and still awaiting review count as selected.
+  const effectiveSelection = useMemo(() => pruneSelection(selected, items), [selected, items]);
+  const pageSelectionState = getPageSelectionState(effectiveSelection, items);
+  const hasSelectableRows = items.some(isBulkApprovable);
+
+  const openBulkApprove = () => {
+    if (!canBulk) return;
+    const targets = toBulkItemRefs(effectiveSelection, items);
+    if (targets.length === 0) return;
+    setBulkResult(null);
+    setBulkTargets(targets);
+  };
+
+  const submitBulkApprove = async () => {
+    if (!bulkTargets || isBulkRunning) return;
+    setNotice(null);
+    setBulkProgress({ done: 0, total: bulkTargets.length });
+    try {
+      const result = await executeBulkApproval({
+        targets: bulkTargets,
+        canApprove: canBulk,
+        approveOne: (id) => apiClient.patch(`/restaurants/${id}/review`, buildReviewPayload('approve', '')),
+        describeError: (err) => extractApiErrorMessage(err, 'Không thể duyệt quán này.'),
+        refresh: () => fetchQueue(page),
+        onProgress: (done, total) => setBulkProgress({ done, total }),
+      });
+      setBulkResult(result);
+    } finally {
+      setBulkProgress(null);
+      setBulkTargets(null);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -120,7 +181,7 @@ export function ReviewQueuePanel() {
             </span>
           )}
         </div>
-        <Button variant="outline" size="sm" icon={<RefreshCw className="h-4 w-4" />} onClick={() => fetchQueue(page)} disabled={isLoading}>
+        <Button variant="outline" size="sm" icon={<RefreshCw className="h-4 w-4" />} onClick={() => fetchQueue(page)} disabled={isLoading || isBulkRunning}>
           Tải lại
         </Button>
       </div>
@@ -130,6 +191,15 @@ export function ReviewQueuePanel() {
           {notice}
           <button onClick={() => setNotice(null)} aria-label="Đóng thông báo"><X className="h-4 w-4" /></button>
         </div>
+      )}
+      {bulkResult && <BulkResultNotice result={bulkResult} onClose={() => setBulkResult(null)} />}
+      {canBulk && (
+        <BulkSelectionBar
+          count={effectiveSelection.size}
+          disabled={isLoading || isBulkRunning}
+          onApprove={openBulkApprove}
+          onClear={() => setSelected(new Set())}
+        />
       )}
       {loadError && (
         <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
@@ -147,6 +217,15 @@ export function ReviewQueuePanel() {
             <table className="w-full text-left text-sm text-slate-600">
               <thead className="bg-slate-50 text-xs font-bold uppercase text-slate-700">
                 <tr>
+                  {canBulk && (
+                    <th className="w-10 px-4 py-3">
+                      <SelectAllCheckbox
+                        state={pageSelectionState}
+                        disabled={!hasSelectableRows || isBulkRunning}
+                        onToggle={() => setSelected((prev) => togglePageSelection(pruneSelection(prev, items), items))}
+                      />
+                    </th>
+                  )}
                   <th className="px-4 py-3">Nhà hàng</th>
                   <th className="px-4 py-3">Trạng thái</th>
                   <th className="px-4 py-3">Lý do cách ly</th>
@@ -158,13 +237,26 @@ export function ReviewQueuePanel() {
               <tbody className="divide-y divide-slate-100">
                 {items.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-slate-400">Không có quán nào đang chờ duyệt.</td>
+                    <td colSpan={canBulk ? 7 : 6} className="py-12 text-center text-slate-400">Không có quán nào đang chờ duyệt.</td>
                   </tr>
                 ) : (
                   items.map((item) => {
                     const badge = getRestaurantReviewBadge(item);
                     return (
-                      <tr key={item._id} className="hover:bg-slate-50/70">
+                      <tr
+                        key={item._id}
+                        className={effectiveSelection.has(item._id) ? 'bg-primary-50/60' : 'hover:bg-slate-50/70'}
+                      >
+                        {canBulk && (
+                          <td className="w-10 px-4 py-3">
+                            <RowCheckbox
+                              name={item.tenQuan || item._id}
+                              checked={effectiveSelection.has(item._id)}
+                              disabled={!isBulkApprovable(item) || isBulkRunning}
+                              onToggle={() => setSelected((prev) => toggleSelection(pruneSelection(prev, items), item))}
+                            />
+                          </td>
+                        )}
                         <td className="px-4 py-3">
                           <div className="font-semibold text-slate-900">{item.tenQuan || '(không có tên)'}</div>
                           <div className="text-xs text-slate-500">{item.diaChi || '(không có địa chỉ)'}</div>
@@ -211,10 +303,10 @@ export function ReviewQueuePanel() {
         <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
           <span>Trang {queue?.page ?? page} / {totalPages}</span>
           <div className="flex gap-1.5">
-            <Button size="sm" variant="outline" disabled={page <= 1 || isLoading} onClick={() => setPage((p) => p - 1)} aria-label="Trang trước">
+            <Button size="sm" variant="outline" disabled={page <= 1 || isLoading || isBulkRunning} onClick={() => setPage((p) => p - 1)} aria-label="Trang trước">
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <Button size="sm" variant="outline" disabled={page >= totalPages || isLoading} onClick={() => setPage((p) => p + 1)} aria-label="Trang sau">
+            <Button size="sm" variant="outline" disabled={page >= totalPages || isLoading || isBulkRunning} onClick={() => setPage((p) => p + 1)} aria-label="Trang sau">
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
@@ -259,6 +351,16 @@ export function ReviewQueuePanel() {
             </div>
           </div>
         </div>
+      )}
+
+      {bulkTargets && (
+        <BulkApproveDialog
+          targets={bulkTargets}
+          isSubmitting={isBulkRunning}
+          progress={bulkProgress}
+          onConfirm={submitBulkApprove}
+          onCancel={() => setBulkTargets(null)}
+        />
       )}
 
       {historyFor && (
