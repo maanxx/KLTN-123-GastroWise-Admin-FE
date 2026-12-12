@@ -20,6 +20,8 @@
     "src/shared/lib/dashboard-access.ts",
     "src/shared/lib/insights.ts",
     "src/modules/owner-reviews/owner-reviews.ts",
+    "src/modules/data-quality/bulk-approval.ts",
+    "src/modules/data-quality/BulkApprovalControls.tsx",
     "src/modules/users/permission-editor.ts",
     "src/modules/users/PermissionManagerDialog.tsx",
     "src/shared/lib/__tests__/**/*.ts",
