@@ -46,3 +46,10 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans);
 }
+
+/* The login page renders its own show/hide button. Edge adds a native reveal
+   icon to password inputs, which showed a second eye. Keep this selector on its
+   own: in a selector list, one pseudo-element Edge does not know drops the rule. */
+.login-password-input::-ms-reveal {
+  display: none;
+}
