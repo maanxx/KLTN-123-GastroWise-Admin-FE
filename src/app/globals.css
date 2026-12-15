@@ -29,16 +29,15 @@
   --font-heading: 'Plus Jakarta Sans', 'Inter', sans-serif;
 }
 
+/* The admin UI is designed for light surfaces only: no component has dark
+   styles. A dark OS theme used to switch --foreground to near-white, and form
+   controls inherit that colour, so typed text was white on white modals.
+   Keep one light palette and tell the browser to draw native controls
+   (select, autofill, scrollbars) in light mode too. */
 :root {
+  color-scheme: light;
   --background: #f8fafc;
   --foreground: #0f172a;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0f172a;
-    --foreground: #f8fafc;
-  }
 }
 
 body {
